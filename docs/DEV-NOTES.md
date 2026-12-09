@@ -10,6 +10,8 @@ so nobody has to repeat the same investigations. For setup instructions see
 - [USB 3.0 investigation: hardware is USB 2.0 only](#usb-30-investigation-hardware-is-usb-20-only)
 - [File-server performance](#file-server-performance)
 - [SMB signing on macOS](#smb-signing-on-macos)
+- [ksmbd vs Samba4](#ksmbd-vs-samba4)
+- [Where the read limit comes from](#where-the-read-limit-comes-from)
 - [Known issues](#known-issues)
 - [Useful diagnostics](#useful-diagnostics)
 
@@ -108,8 +110,9 @@ Wi-Fi 6 (5 GHz, 1020 Mbps link). Transfers of 500 MB, timed with `dd`.
   because both features are disabled on signed connections. Kept because it's harmless.
 - **Data integrity:** a 200 MB region of a test file had the same checksum on the router and
   over SMB, before and after tuning.
-- **Next steps for speed:** ksmbd (in-kernel SMB server, `v1.2-usb-ksmbd`), and ext4 instead
-  of NTFS on the data drive.
+- **Next steps for speed:** ext4 instead of NTFS on the data drive, and a wired client (see
+  [Where the read limit comes from](#where-the-read-limit-comes-from)). ksmbd turned out to perform
+  about the same as Samba ([ksmbd vs Samba4](#ksmbd-vs-samba4)).
 - **Testing tip:** BusyBox `nc` hits the CPU limit at ~11 MB/s on this SoC, so it isn't usable for
   network throughput tests. BusyBox `find` doesn't understand `-size +100M`; use `+102400k`.
 
@@ -123,8 +126,51 @@ on with each of the following:
 - a fresh session (Samba restarted, no leftover connections)
 - Samba `server signing = disabled`
 
-Check the current state with `smbutil statshares -m /Volumes/<share> | grep CURR_SIGN`. Because
-signing can't be avoided from macOS, a server that signs cheaply (ksmbd) is the remaining lever.
+Check the current state with `smbutil statshares -m /Volumes/<share> | grep CURR_SIGN`. The
+algorithm depends on the server: macOS chose **AES-128-GMAC** with Samba4 and **AES-128-CMAC** with ksmbd.
+
+## ksmbd vs Samba4
+
+`v1.2-usb-ksmbd` ships both servers. To compare them fairly, the same 500 MB read and write were run
+against each server from the same Mac. Total router CPU time came from `/proc/stat` deltas over each
+transfer, which counts all kernel threads (ksmbd spreads its work over many `kworker` threads, so
+per-process numbers in `top` are misleading).
+
+| | Speed | Router CPU busy (4 threads) | CPU time per 100 MB |
+| :--- | :--- | :--- | :--- |
+| Samba4 read | 21.6 MB/s | 36.9% | 6.83 s |
+| ksmbd read | 21.3 MB/s | 35.0% | 6.59 s |
+| Samba4 write | 15.8 MB/s | 34.8% | 8.82 s |
+| ksmbd write | 18.3 MB/s | 34.9% | 7.67 s |
+
+Idle router: 1.5% busy.
+
+- **About the same overall:** ~4% less CPU per MB on reads and ~13% less on writes with ksmbd
+  (single comparison run, so within noise for reads).
+- **Signing algorithm:** macOS signs ksmbd sessions with AES-CMAC, which is more expensive than the
+  AES-GMAC it uses with Samba. That likely cancels out much of the benefit of running in the kernel.
+- **macOS quirk:** ksmbd logs repeated `ksmbd: Invalid lock range requested` for lock requests from
+  macOS. Transfers worked and data checksums matched, but Samba is the more mature choice for Macs.
+- ksmbd's OpenWrt init script only sets `smb2 max read/write` on routers with less than 256 MB of RAM.
+  The JCOW414 uses ksmbd's large defaults.
+
+## Where the read limit comes from
+
+Reads landed at ~20–23 MB/s in every configuration (Samba, ksmbd, macOS AWDL on or off), so a
+fixed limit sits somewhere outside the SMB server:
+
+| Test | Result |
+| :--- | :--- |
+| Router reads the file locally from the HDD (NTFS) | ~42 MB/s |
+| Router re-reads it from RAM | ~125 MB/s |
+| **Mac reads that RAM-cached data over SMB** | **19.4 MB/s**, router CPU ~60% idle |
+
+So neither the disk nor the router's CPU set the limit here. The bottleneck is on the network path
+from the router to the Mac. In this setup that path went JCOW414 → cable → main (ISP) router →
+Wi-Fi 6 → Mac. Ping showed regular latency spikes (3 ms minimum, up to 76–286 ms) on the Wi-Fi hop,
+which hurts SMB's request/response pattern much more than raw link speed suggests. Turning off AWDL
+(`sudo ifconfig awdl0 down`) didn't change read speed. A wired client test, still to be done, would
+show whether the limit is the Wi-Fi/main-router path or the JCOW414's own Ethernet transmit path.
 
 ## Known issues
 
@@ -134,6 +180,8 @@ signing can't be avoided from macOS, a server that signs cheaply (ksmbd) is the 
   client interface by hand, so the problem is likely in how the Wi-Fi scripts create the
   interface. Not diagnosed further.
 - **No `useradd`:** see the setup guide for creating users by hand.
+- **ksmbd + macOS:** `Invalid lock range requested` kernel messages (see [ksmbd vs Samba4](#ksmbd-vs-samba4)).
+- **AppleDouble files:** macOS can't delete `._*` files over SMB; remove leftovers on the router.
 - **Missing tools on the image:** no `devmem`, `lsusb`, `smbstatus` or `diff`. Use sysfs, xHCI
   debugfs and `testparm` instead.
 
@@ -153,6 +201,13 @@ for p in /sys/kernel/debug/usb/xhci/*/ports/*; do echo "$p: $(cat $p/portsc)"; d
 # Raw USB read speed (read-only)
 dd if=/dev/sda of=/dev/null bs=1M count=256 skip=20000
 
-# Effective Samba settings
+# Which SMB server owns port 445 (smbd = Samba, "-" = ksmbd in the kernel)
+netstat -tlnp | grep ":445 "
+
+# Effective Samba settings / generated ksmbd config
 testparm -sv /var/etc/smb.conf | grep -iE "sendfile|receivefile|signing|aio"
+cat /var/etc/ksmbd/ksmbd.conf
+
+# Total router CPU over an interval (compare two snapshots of the first line)
+head -1 /proc/stat
 ```

@@ -11,7 +11,7 @@
 A fork of **[Asjohn720/jiofiber-jcow414-openwrt](https://github.com/Asjohn720/jiofiber-jcow414-openwrt)**,
 the community OpenWrt port for the **Sercomm JioFiber JCOW414 / JCO4032** router. This fork turns
 the router into a small **USB NAS**: prebuilt images with USB storage, NTFS/ext4/exFAT support, an
-SMB server and FTP included, plus a hot-plug script that mounts and shares drives automatically.
+SMB server (Samba4 or ksmbd) and FTP included, plus a hot-plug script that mounts and shares drives automatically.
 
 > All credit for the device port (device tree, flash layout, root-access tools, `.trx` packaging)
 > goes to **Anand ([@Asjohn720](https://github.com/Asjohn720))** and the contributors listed under
@@ -26,8 +26,8 @@ SMB server and FTP included, plus a hot-plug script that mounts and shares drive
 | | Change | Details |
 | :--- | :--- | :--- |
 | 📦 | **USB File Server image** | USB mass storage + UAS, `ntfs3` / ext4 / exFAT, `block-mount`, `e2fsprogs`, `blkid`, `lsblk`, `fdisk`, **vsftpd**, **Samba4 + LuCI** |
-| 🔌 | **Hot-plug auto-mount & auto-share** | Plug in a drive → mounted at `/mnt/<LABEL>` and shared over SMB. Unplug → unmounted and unshared. [Script](files/usb-fileserver/10-automount) |
-| ⚡ | **ksmbd (in-kernel SMB server)** *(v1.2, in progress)* | Lighter on CPU than Samba. Samba stays in the image as a fallback |
+| 🔌 | **Hot-plug auto-mount & auto-share** | Plug in a drive → mounted at `/mnt/<LABEL>` and shared over SMB (ksmbd or Samba, whichever is enabled). Unplug → unmounted and unshared. [Script](files/usb-fileserver/10-automount) |
+| ⚡ | **ksmbd (in-kernel SMB server)** *(v1.2)* | A switchable alternative to Samba4. Both are in the image. [Comparison](files/usb-fileserver/README.md#performance-notes) |
 | 🍎 | **macOS-friendly Docker build** | [`build_in_docker.sh`](build_in_docker.sh) builds on Apple Silicon/Intel Macs (case-sensitive volume, incremental rebuilds) |
 | 🔍 | **USB 3.0 investigation** | The JCOW414's USB ports are **USB 2.0 only**: no SuperSpeed contacts on the connectors. [Details](docs/DEV-NOTES.md#usb-30-investigation-hardware-is-usb-20-only) |
 | 📊 | **Measured file-server performance** | Real read/write numbers, CPU analysis and tuning notes. [Details](docs/DEV-NOTES.md#file-server-performance) |
@@ -40,8 +40,8 @@ Prebuilt images are on the **[Releases page](https://github.com/Vynex/jiofiber-j
 
 | Release | SMB server | Status |
 | :--- | :--- | :--- |
+| [`v1.2-usb-ksmbd`](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases/tag/v1.2-usb-ksmbd) *(latest)* | ksmbd or Samba4 (switchable) | ✅ Running on real hardware |
 | [`v1.1-usb`](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases/tag/v1.1-usb) | Samba4 | ✅ Running on real hardware |
-| `v1.2-usb-ksmbd` | ksmbd (+ Samba4 fallback) | 🚧 In progress |
 
 Each release includes the factory `.trx` image (flashed with `mtd`), its SHA-256 checksum and the package manifest.
 
@@ -79,19 +79,22 @@ creation, FTP and SMB configuration.
 
 ## 📊 Performance at a glance
 
-Measured with a 2.5" USB HDD (NTFS) on Gigabit Ethernet:
+Measured with a 2.5" USB HDD (NTFS) on Gigabit Ethernet, macOS client on Wi-Fi:
 
 | | Read | Write |
 | :--- | :--- | :--- |
 | Raw USB 2.0 (on the router) | ~42 MB/s | – |
-| Samba4 over SMB 3.1.1 (macOS client) | ~24–26 MB/s | ~14–17 MB/s |
+| Samba4 over SMB 3.1.1 | ~21–26 MB/s | ~14–17 MB/s |
+| ksmbd over SMB 3.1.1 | ~21–23 MB/s | ~14–23 MB/s |
+
+Samba4 and ksmbd perform about the same with a Mac (ksmbd used ~13% less router CPU per MB on
+writes). In this setup the Wi-Fi network path, not the router, set the read limit. [Details](files/usb-fileserver/README.md#performance-notes)
 
 - **USB 2.0 is the hard ceiling** (~40 MB/s). Realistic SMB targets are ~30–35 MB/s read and ~25–30 MB/s write.
 - **Check your cable:** a damaged Ethernet cable silently fell back to 100 Mbps and capped transfers at
   ~11 MB/s. `cat /sys/class/net/lan*/speed` should show `1000`.
 - **macOS always signs SMB connections**, which costs CPU on the router. This can't be turned off
-  from the Mac ([details](docs/DEV-NOTES.md#smb-signing-on-macos)), which is one reason to use
-  ksmbd: it signs in the kernel.
+  from the Mac ([details](docs/DEV-NOTES.md#smb-signing-on-macos)).
 
 ---
 
@@ -292,7 +295,7 @@ The flashable image is generated at `bin/targets/econet/en7528/openwrt-*-jiofibe
 - [x] LuCI web interface, persistent UBIFS overlay, dual-bank rollback
 - [x] **USB storage**: NTFS (`ntfs3`), ext4, exFAT, FAT32; hot-plug mount and share *(this fork)*
 - [x] **SMB (Samba4) and FTP (vsftpd)** file sharing with authenticated users *(this fork)*
-- [ ] **ksmbd** in-kernel SMB server *(this fork, v1.2 in progress)*
+- [x] **ksmbd** in-kernel SMB server as a switchable alternative to Samba4 *(this fork, v1.2)*
 - [ ] USB 3.0 SuperSpeed: **not possible on this board** (USB 2.0 connectors only)
 - [ ] Wi-Fi client / repeater mode ([known issue](docs/DEV-NOTES.md#known-issues))
 - [ ] GPON optical uplink (driver not in upstream kernel)

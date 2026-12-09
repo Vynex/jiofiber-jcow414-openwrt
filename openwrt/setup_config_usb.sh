@@ -52,7 +52,7 @@ CONFIG_PACKAGE_vsftpd=y
 # Kept as a fallback; disable its service when ksmbd is in use (both use port 445).
 CONFIG_PACKAGE_luci-app-samba4=y
 
-# --- ksmbd (in-kernel SMB server, lighter on CPU than Samba) ---
+# --- ksmbd (in-kernel SMB server, switchable alternative to Samba4) ---
 # luci-app-ksmbd pulls in ksmbd-server (ksmbd.adduser/addshare/control) and kmod-fs-ksmbd.
 # ksmbd-hotplug is deliberately NOT included: it auto-shares drives read-only with guest access.
 CONFIG_PACKAGE_kmod-fs-ksmbd=y

@@ -24,7 +24,7 @@ This document tracks physical hardware testing, peripheral bringup, driver verif
 | **Phase 4** | **Hardware LEDs (LAN GPHY & Status)** | Link & Activity blinking on Ethernet | **PASSED** | Green & Amber LAN port LEDs verified blinking with traffic |
 | **Phase 4b** | **Buttons (Reset & WPS)** | Push button interrupts captured | **PENDING** | To test via `logread` and `evtest` |
 | **Phase 5** | **USB Host** | Mass storage mount and VBUS power control | **PASSED (USB 2.0)** | Both ports work at USB 2.0 high-speed. USB 3.0 is **not wired** on the board (see Phase 5 notes) |
-| **Phase 8** | **USB File Server (fork)** | SMB + FTP sharing of USB drives | **PASSED** | Samba4 + vsftpd, hot-plug auto-mount/share; see Phase 8 below |
+| **Phase 8** | **USB File Server (fork)** | SMB + FTP sharing of USB drives | **PASSED** | Samba4 / ksmbd + vsftpd, hot-plug auto-mount/share; see Phase 8 below |
 | **Phase 6** | **Settings Persistence & Reboot** | Overlayfs config survives power cycle | **PASSED** | UBIFS `rootfs_data` overlay active, `/etc/config` persists across reboots |
 | **Phase 7** | **Throughput & NAT Performance** | Speedtest saturation under heavy load | **PENDING** | Bandwidth testing via iperf3 / fast.com |
 
@@ -87,7 +87,7 @@ This document tracks physical hardware testing, peripheral bringup, driver verif
   - UBIFS volume `rootfs_data` mounts smoothly as writable overlayfs.
   - All UCI configuration changes survive soft reboots and cold power cycles.
 
-### Phase 8: USB File Server (fork: `v1.1-usb`)
+### Phase 8: USB File Server (fork: `v1.1-usb`, `v1.2-usb-ksmbd`)
 * **Status:** **PASSED**
 * **Setup:** 2.5" USB HDD (NTFS via `ntfs3`) + ext4 flash drive, Gigabit Ethernet, macOS client on Wi-Fi 6.
 * **Observations:**
@@ -96,6 +96,8 @@ This document tracks physical hardware testing, peripheral bringup, driver verif
   - SMB 3.1.1 from macOS: **~24–26 MB/s read, ~14–17 MB/s write**. Limited by CPU (Samba, SMB signing, NTFS) and USB 2.0.
   - Data integrity verified: the same 200 MB file region has identical checksums on the router and over SMB.
   - With a damaged Ethernet cable the link silently fell back to 100 Mbps (~11 MB/s); a good cable restored 1 Gbps.
+  - **ksmbd (`v1.2-usb-ksmbd`):** serves the same shares with authenticated users; data checksums match. Same Mac and files: ~21 MB/s read and ~18 MB/s write, about the same as Samba (ksmbd used ~4% less router CPU per MB on reads and ~13% less on writes). macOS triggers `Invalid lock range requested` kernel messages with ksmbd.
+  - Hot-plug script (v1.2) tested with simulated plug/unplug events: no duplicate shares for drives already mounted at boot, and shares are removed even when the drive was already unmounted.
 * **Details:** [docs/DEV-NOTES.md](docs/DEV-NOTES.md#file-server-performance) · Setup guide: [files/usb-fileserver/README.md](files/usb-fileserver/README.md)
 
 ---
