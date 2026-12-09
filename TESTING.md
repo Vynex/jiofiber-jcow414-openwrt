@@ -23,7 +23,8 @@ This document tracks physical hardware testing, peripheral bringup, driver verif
 | **Phase 3** | **Wi-Fi 5 GHz (MT7613BE)** | 802.11a/n/ac AP broadcasting, client connection | **PASSED** | Broadcasting on Channel 44 (802.11ac, VHT80), full signal on mobile client |
 | **Phase 4** | **Hardware LEDs (LAN GPHY & Status)** | Link & Activity blinking on Ethernet | **PASSED** | Green & Amber LAN port LEDs verified blinking with traffic |
 | **Phase 4b** | **Buttons (Reset & WPS)** | Push button interrupts captured | **PENDING** | To test via `logread` and `evtest` |
-| **Phase 5** | **USB 2.0 / 3.0 Host** | Mass storage mount and VBUS power control | **PASSED** | xHCI SuperSpeed Host controller active, dual VBUS GPIO 9/11 operational |
+| **Phase 5** | **USB Host** | Mass storage mount and VBUS power control | **PASSED (USB 2.0)** | Both ports work at USB 2.0 high-speed. USB 3.0 is **not wired** on the board (see Phase 5 notes) |
+| **Phase 8** | **USB File Server (fork)** | SMB + FTP sharing of USB drives | **PASSED** | Samba4 + vsftpd, hot-plug auto-mount/share; see Phase 8 below |
 | **Phase 6** | **Settings Persistence & Reboot** | Overlayfs config survives power cycle | **PASSED** | UBIFS `rootfs_data` overlay active, `/etc/config` persists across reboots |
 | **Phase 7** | **Throughput & NAT Performance** | Speedtest saturation under heavy load | **PENDING** | Bandwidth testing via iperf3 / fast.com |
 
@@ -65,14 +66,19 @@ This document tracks physical hardware testing, peripheral bringup, driver verif
   - Green (Gigabit Link) and Amber (Traffic Activity) LEDs blinking properly on physical cable connection and data transfer.
   - Front panel status LEDs (Red, Green, Blue) mapped to GPIO 27, 25, 23.
 
-### Phase 5: USB Port & Storage (USB 2.0 & USB 3.0)
-* **Status:** **PASSED** (100% Hardware Verified)
+### Phase 5: USB Port & Storage
+* **Status:** **PASSED for USB 2.0**. USB 3.0 is not available on this board.
 * **Observations:**
   - `xhci-mtk 1fb90000.usb` probed with USB 3.1 Enhanced SuperSpeed support.
   - Dual independent 5V VBUS regulators mapped and active:
     - Port 1: `pinctrl 9` GPIO control.
     - Port 2: `pinctrl 11` GPIO control (always-on regulator).
   - Both USB bus 1 (USB 2.0 Hub, 2 ports) and bus 2 (USB 3.0 Hub, 1 port) registered in kernel dmesg.
+* **Fork findings (USB 3.0):**
+  - USB 3.0 drives (Kingston DataTraveler 3.0, SanDisk 3.2 Gen1, JMicron HDD enclosure) all enumerate at **480 Mbps (high-speed)** in both ports.
+  - The SuperSpeed root port stays in `Link:RxDetect` (xHCI debugfs): it never detects a USB 3.0 receiver.
+  - Physical inspection: both connectors have only the 4 USB 2.0 contacts, with **no SuperSpeed contact row**, so the board doesn't wire USB 3.0. The controller's SuperSpeed capability is unused.
+  - Raw read throughput: ~42 MB/s (normal USB 2.0 ceiling). Full analysis in [docs/DEV-NOTES.md](docs/DEV-NOTES.md#usb-30-investigation-hardware-is-usb-20-only).
 
 ### Phase 6: Persistence & Reboot
 * **Status:** **PASSED** (100% Verified)
@@ -80,6 +86,17 @@ This document tracks physical hardware testing, peripheral bringup, driver verif
   - MTD concatenation (`tclinux_rootfs` + `unknown` -> `virtual_flash`) forms 43 MiB UBI partition.
   - UBIFS volume `rootfs_data` mounts smoothly as writable overlayfs.
   - All UCI configuration changes survive soft reboots and cold power cycles.
+
+### Phase 8: USB File Server (fork: `v1.1-usb`)
+* **Status:** **PASSED**
+* **Setup:** 2.5" USB HDD (NTFS via `ntfs3`) + ext4 flash drive, Gigabit Ethernet, macOS client on Wi-Fi 6.
+* **Observations:**
+  - Hot-plug script mounts drives at `/mnt/<LABEL>` and creates/removes SMB shares on plug/unplug; fstab mounts them at boot.
+  - FTP (vsftpd, chrooted to `/mnt`) and SMB (Samba4, guest access disabled) work with an authenticated user.
+  - SMB 3.1.1 from macOS: **~24–26 MB/s read, ~14–17 MB/s write**. Limited by CPU (Samba, SMB signing, NTFS) and USB 2.0.
+  - Data integrity verified: the same 200 MB file region has identical checksums on the router and over SMB.
+  - With a damaged Ethernet cable the link silently fell back to 100 Mbps (~11 MB/s); a good cable restored 1 Gbps.
+* **Details:** [docs/DEV-NOTES.md](docs/DEV-NOTES.md#file-server-performance) · Setup guide: [files/usb-fileserver/README.md](files/usb-fileserver/README.md)
 
 ---
 
@@ -89,3 +106,4 @@ This document tracks physical hardware testing, peripheral bringup, driver verif
   - 🌐 **GitHub:** [@Asjohn720](https://github.com/Asjohn720)
   - 🐦 **X (Twitter):** [@asjohn720](https://x.com/asjohn720)
   - 📸 **Instagram:** [@asjohn720](https://www.instagram.com/asjohn720)
+* **[@Vynex](https://github.com/Vynex)**: USB File Server Edition testing (Phase 5 USB 3.0 findings, Phase 8)

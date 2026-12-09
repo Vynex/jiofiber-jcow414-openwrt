@@ -1,0 +1,77 @@
+#!/bin/sh
+
+# Auto-mount USB drives and share via Samba
+# Triggered by block device hotplug events
+
+MOUNT_BASE="/mnt"
+
+case "$ACTION" in
+  add)
+    # Only handle partitions (not whole disks)
+    [ -z "$DEVNAME" ] && exit 0
+    echo "$DEVNAME" | grep -qE '^sd[a-z][0-9]+$' || exit 0
+
+    DEV="/dev/$DEVNAME"
+    LABEL=$(blkid -s LABEL -o value "$DEV" 2>/dev/null | tr ' ' '_')
+    [ -z "$LABEL" ] && LABEL="$DEVNAME"
+    MOUNTPOINT="$MOUNT_BASE/$LABEL"
+    FSTYPE=$(blkid -s TYPE -o value "$DEV" 2>/dev/null)
+
+    # Skip if already mounted
+    mount | grep -q "^$DEV " && exit 0
+
+    mkdir -p "$MOUNTPOINT"
+
+    case "$FSTYPE" in
+      ntfs) mount -t ntfs3 -o force "$DEV" "$MOUNTPOINT" ;;
+      ext4|ext3|ext2) mount -t "$FSTYPE" "$DEV" "$MOUNTPOINT" && chmod 777 "$MOUNTPOINT" ;;
+      exfat) mount -t exfat -o fmask=0000,dmask=0000 "$DEV" "$MOUNTPOINT" ;;
+      vfat) mount -t vfat -o fmask=0000,dmask=0000 "$DEV" "$MOUNTPOINT" ;;
+      *) mount "$DEV" "$MOUNTPOINT" ;;
+    esac
+
+    if mount | grep -q "$MOUNTPOINT"; then
+      # Add Samba share (only if one with this name does not exist yet)
+      if ! uci show samba4 | grep -q "\.name='$LABEL'$"; then
+      uci add samba4 sambashare
+      uci set samba4.@sambashare[-1].name="$LABEL"
+      uci set samba4.@sambashare[-1].path="$MOUNTPOINT"
+      uci set samba4.@sambashare[-1].read_only='no'
+      uci set samba4.@sambashare[-1].guest_ok='no'
+      uci set samba4.@sambashare[-1].create_mask='0666'
+      uci set samba4.@sambashare[-1].dir_mask='0777'
+      uci commit samba4
+      fi
+      /etc/init.d/samba4 restart
+      logger -t automount "Mounted $DEV at $MOUNTPOINT ($FSTYPE), shared as $LABEL"
+    fi
+    ;;
+
+  remove)
+    [ -z "$DEVNAME" ] && exit 0
+    DEV="/dev/$DEVNAME"
+
+    # Find where it was mounted
+    MOUNTPOINT=$(mount | grep "^$DEV " | awk '{print $3}')
+    [ -z "$MOUNTPOINT" ] && exit 0
+    LABEL=$(basename "$MOUNTPOINT")
+
+    umount -l "$MOUNTPOINT" 2>/dev/null
+    rmdir "$MOUNTPOINT" 2>/dev/null
+
+    # Remove matching Samba share
+    IDX=0
+    while uci get samba4.@sambashare[$IDX].name 2>/dev/null; do
+      NAME=$(uci get samba4.@sambashare[$IDX].name)
+      if [ "$NAME" = "$LABEL" ]; then
+        uci delete samba4.@sambashare[$IDX]
+        uci commit samba4
+        /etc/init.d/samba4 restart
+        break
+      fi
+      IDX=$((IDX + 1))
+    done
+
+    logger -t automount "Removed $DEV ($LABEL)"
+    ;;
+esac

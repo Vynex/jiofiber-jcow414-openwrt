@@ -1,33 +1,104 @@
-# JioFiber Router JCOW414 OpenWrt
+# JioFiber JCOW414 OpenWrt: USB File Server Edition
 
-[![OpenWrt Version](https://img.shields.io/badge/OpenWrt-23.05%20Airoha-blue.svg)](https://openwrt.org)
-[![SoC](https://img.shields.io/badge/SoC-EcoNet%20EN7528HU-blue.svg)](#hardware-specifications)
-[![Linux Kernel](https://img.shields.io/badge/Kernel-6.18.55-green.svg)](https://kernel.org)
-[![Architecture](https://img.shields.io/badge/Arch-mipsel__24kc-orange.svg)](#hardware-specifications)
-[![Hardware Verified](https://img.shields.io/badge/Hardware-100%25%20Verified-success.svg)](TESTING.md)
-[![Failsafe](https://img.shields.io/badge/Flash-Dual--Bank%20Protected-brightgreen.svg)](#dual-bank-failsafe--rollback)
+[![Release](https://img.shields.io/github/v/release/Vynex/jiofiber-jcow414-openwrt?include_prereleases&label=Release)](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases)
+[![Upstream](https://img.shields.io/badge/Fork%20of-Asjohn720%2Fjiofiber--jcow414--openwrt-6e5494.svg)](https://github.com/Asjohn720/jiofiber-jcow414-openwrt)
+[![SoC](https://img.shields.io/badge/SoC-EcoNet%20EN7528HU-blue.svg)](#-hardware-specifications)
+[![Kernel](https://img.shields.io/badge/Kernel-6.18.64-green.svg)](https://kernel.org)
+[![Arch](https://img.shields.io/badge/Arch-mipsel__24kc-orange.svg)](#-hardware-specifications)
+[![USB](https://img.shields.io/badge/USB-2.0%20NAS%20(SMB%20%2B%20FTP)-informational.svg)](files/usb-fileserver/README.md)
 [![OpenWrt Wiki](https://img.shields.io/badge/OpenWrt%20Wiki-Sercomm%20JCOW414-006699.svg)](https://openwrt.org/toh/sercomm/jcow414)
-[![License: GPL-2.0](https://img.shields.io/badge/License-GPL--2.0-yellow.svg)](LICENSE)
 
-An unofficial, fully working community OpenWrt port for the **Sercomm JioFiber JCOW414 / JCO4032** router (powered by the **EcoNet / Airoha EN7528HU** platform).
+A fork of **[Asjohn720/jiofiber-jcow414-openwrt](https://github.com/Asjohn720/jiofiber-jcow414-openwrt)**,
+the community OpenWrt port for the **Sercomm JioFiber JCOW414 / JCO4032** router. This fork turns
+the router into a small **USB NAS**: prebuilt images with USB storage, NTFS/ext4/exFAT support, an
+SMB server and FTP included, plus a hot-plug script that mounts and shares drives automatically.
 
-This repository provides the complete **Device Tree Source (`.dts`)**, build recipes, automated 1-click root patch tools, pre-compiled flashable `.trx` binaries, and step-by-step flashing guides to unlock your JCOW414 router and run modern OpenWrt with LuCI web administration.
-
-> 📖 **Official Hardware Documentation:** [OpenWrt Table of Hardware: Sercomm JCOW414](https://openwrt.org/toh/sercomm/jcow414)
->
-> 🧪 **Hardware Verification Report:** 100% verified on real hardware (Dual-Band Wi-Fi, Gigabit LAN, USB 3.0, and Flash persistence). Read the comprehensive testing matrix in [TESTING.md](TESTING.md).
->
-> 📺 **Companion Project:** Have a Reliance Jio Set-Top Box (JHSB200 / JHSC200)? Unlock wireless ADB, remove ads, and install custom launchers using [Jio Set-Top Box Unlock](https://github.com/Asjohn720/jiosetupbox-jhsb200-unlock).
+> All credit for the device port (device tree, flash layout, root-access tools, `.trx` packaging)
+> goes to **Anand ([@Asjohn720](https://github.com/Asjohn720))** and the contributors listed under
+> [Credits](#-credits). This fork adds the file-server build, its documentation and the findings below.
 
 ![OpenWrt LuCI Dashboard on Sercomm JCOW414](docs/screenshots/Openwrt_dashboard.png)
 
 ---
 
-## ⚡ Quick Flashing Guide (No Disassembly Required)
+## ✨ What this fork adds
 
-You do **not** need to open your router or solder serial wires. Flashing is performed entirely over the network using the stock web panel and root Telnet shell.
+| | Change | Details |
+| :--- | :--- | :--- |
+| 📦 | **USB File Server image** | USB mass storage + UAS, `ntfs3` / ext4 / exFAT, `block-mount`, `e2fsprogs`, `blkid`, `lsblk`, `fdisk`, **vsftpd**, **Samba4 + LuCI** |
+| 🔌 | **Hot-plug auto-mount & auto-share** | Plug in a drive → mounted at `/mnt/<LABEL>` and shared over SMB. Unplug → unmounted and unshared. [Script](files/usb-fileserver/10-automount) |
+| ⚡ | **ksmbd (in-kernel SMB server)** *(v1.2, in progress)* | Lighter on CPU than Samba. Samba stays in the image as a fallback |
+| 🍎 | **macOS-friendly Docker build** | [`build_in_docker.sh`](build_in_docker.sh) builds on Apple Silicon/Intel Macs (case-sensitive volume, incremental rebuilds) |
+| 🔍 | **USB 3.0 investigation** | The JCOW414's USB ports are **USB 2.0 only**: no SuperSpeed contacts on the connectors. [Details](docs/DEV-NOTES.md#usb-30-investigation-hardware-is-usb-20-only) |
+| 📊 | **Measured file-server performance** | Real read/write numbers, CPU analysis and tuning notes. [Details](docs/DEV-NOTES.md#file-server-performance) |
 
 ---
+
+## 📥 Downloads
+
+Prebuilt images are on the **[Releases page](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases)**.
+
+| Release | SMB server | Status |
+| :--- | :--- | :--- |
+| [`v1.1-usb`](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases/tag/v1.1-usb) | Samba4 | ✅ Running on real hardware |
+| `v1.2-usb-ksmbd` | ksmbd (+ Samba4 fallback) | 🚧 In progress |
+
+Each release includes the factory `.trx` image (flashed with `mtd`), its SHA-256 checksum and the package manifest.
+
+> [!NOTE]
+> The base OpenWrt images without file-server packages are available from the
+> [upstream releases](https://github.com/Asjohn720/jiofiber-jcow414-openwrt/releases).
+
+---
+
+## ⚡ Installation
+
+### Already running OpenWrt on your JCOW414?
+
+Back up, flash Bank 1 and restore. This is the tested path for this fork; see
+[Upgrading from an existing OpenWrt install](docs/DEV-NOTES.md#upgrading-from-an-existing-openwrt-install).
+
+```sh
+sysupgrade -b /tmp/backup.tar.gz          # then copy it off the router
+cd /tmp && wget http://<your-computer-ip>:8000/<image>.trx -O openwrt.trx
+mtd -f write /tmp/openwrt.trx tclinux
+reboot                                     # config resets; restore the backup in LuCI afterwards
+```
+
+### Still on stock Jio firmware?
+
+Follow the full guide below (root access → flash → switch boot bank). It works the same with this
+fork's images; just use the `.trx` from this fork's releases in Step 2.
+
+### Then set up the file server
+
+See **[files/usb-fileserver/README.md](files/usb-fileserver/README.md)** for the hot-plug script, user
+creation, FTP and SMB configuration.
+
+---
+
+## 📊 Performance at a glance
+
+Measured with a 2.5" USB HDD (NTFS) on Gigabit Ethernet:
+
+| | Read | Write |
+| :--- | :--- | :--- |
+| Raw USB 2.0 (on the router) | ~42 MB/s | – |
+| Samba4 over SMB 3.1.1 (macOS client) | ~24–26 MB/s | ~14–17 MB/s |
+
+- **USB 2.0 is the hard ceiling** (~40 MB/s). Realistic SMB targets are ~30–35 MB/s read and ~25–30 MB/s write.
+- **Check your cable:** a damaged Ethernet cable silently fell back to 100 Mbps and capped transfers at
+  ~11 MB/s. `cat /sys/class/net/lan*/speed` should show `1000`.
+- **macOS always signs SMB connections**, which costs CPU on the router. This can't be turned off
+  from the Mac ([details](docs/DEV-NOTES.md#smb-signing-on-macos)), which is one reason to use
+  ksmbd: it signs in the kernel.
+
+---
+
+## 📖 Full Flashing Guide From Stock Firmware
+
+*(From the upstream project.)* You do **not** need to open your router or solder serial wires.
+Flashing is done entirely over the network using the stock web panel and a root Telnet shell.
 
 ### Step 1: Gain Root Access (Automated 1-Click Method)
 
@@ -47,14 +118,17 @@ You do **not** need to open your router or solder serial wires. Flashing is perf
 2. Go to: **Administrator** &rarr; **Maintenance** &rarr; **Backup/Restore**.
 3. Click the **Backup** button. Your browser downloads a file named like `RSVXXXXXXXXXXX_JCOW414.enc`.
 
+> [!WARNING]
+> This backup is tied to your device and may contain your ISP credentials. Never upload it or commit it to a public repository.
+
 #### 1.3 Run 1-Click Auto-Patch Script
 To inject the root payload into your downloaded backup:
 
-* **On Windows (1-Click Standalone):**  
-  Download [`JioFiber_Universal_Root_Unlocker_For_Windows.bat`](tools/JioFiber_Universal_Root_Unlocker_For_Windows.bat).  
+* **On Windows (1-Click Standalone):**
+  Download [`JioFiber_Universal_Root_Unlocker_For_Windows.bat`](tools/JioFiber_Universal_Root_Unlocker_For_Windows.bat).
   👉 **Drag & drop** your downloaded `RSV..._JCOW414.enc` file directly onto the `.bat` file (or double-click it!).
 
-* **On Linux / macOS (Python):**  
+* **On Linux / macOS (Python):**
   ```bash
   python3 tools/JioFiber_Universal_Root_Unlocker_For_mac_linux.py
   ```
@@ -67,8 +141,8 @@ This instantly creates **`backup_root_ready.enc`** in your folder!
 1. In the router web panel, go to **Maintenance** &rarr; **Backup/Restore**.
 2. Under **Restore**, choose `backup_root_ready.enc` and click **Restore**.
 3. > [!TIP]
-   > **Normal & Expected Notice:** The web UI will show:  
-   > `"Failed to update configuration (checksum error)"`  
+   > **Normal & Expected Notice:** The web UI will show:
+   > `"Failed to update configuration (checksum error)"`
    > **Do NOT panic!** The router executed your injected payload in memory as root *before* checking the checksum. Telnet root shell is now active!
 4. Open your terminal (or PuTTY) and connect via Telnet:
    ```bash
@@ -79,27 +153,18 @@ This instantly creates **`backup_root_ready.enc`** in your folder!
 
 You now have full root access to your JCOW414 router! 🎉
 
----
+### Step 2: Download & Flash the OpenWrt Factory Image (.trx)
 
-### Step 2: Download & Flash OpenWrt Factory Image (.trx)
-
-Pre-built binaries are available in [`openwrt/Build/`](openwrt/Build/) and under [GitHub Releases](https://github.com/Asjohn720/jiofiber-jcow414-openwrt/releases):
-
-| Firmware Binary | Size | SHA-256 Checksum |
-| :--- | :--- | :--- |
-| **`openwrt-jiofiber_jcow414_v1.1.trx`** *(Recommended)* | ~13.8 MB | `43112eacecdcea64bb213520df50df18cbcd68fc4682932807e915e97883feb2` |
-| **`openwrt-jiofiber_jcow414_v1.0.trx`** | ~13.8 MB | `0b0f45956c85d046bf2c77257f9d39bf936f54e20a5accaba752f64563a39c6d` |
-
-1. Download the latest `.trx` factory image (`openwrt-jiofiber_jcow414_v1.1.trx`).
+1. Download a `.trx` image from this fork's [Releases](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases) (or the base image from [upstream](https://github.com/Asjohn720/jiofiber-jcow414-openwrt/releases)) and verify its SHA-256 checksum.
 2. On your PC, open a terminal in the folder where you saved the `.trx` file and start a local HTTP server:
    ```bash
-   python -m http.server 8000
+   python3 -m http.server 8000
    ```
 3. In your router's Telnet shell (`root@192.168.29.1`), download the firmware into RAM (`/tmp`):
    ```sh
    cd /tmp
    # Replace <YOUR_PC_IP> with your computer's actual LAN IP (e.g., 192.168.29.x)
-   wget http://<YOUR_PC_IP>:8000/openwrt-jiofiber_jcow414_v1.1.trx -O openwrt.trx
+   wget http://<YOUR_PC_IP>:8000/<image>.trx -O openwrt.trx
    ```
 4. Flash the factory image into **Bank 1 (`tclinux`)**:
    > [!IMPORTANT]
@@ -107,8 +172,6 @@ Pre-built binaries are available in [`openwrt/Build/`](openwrt/Build/) and under
    ```sh
    mtd -f write /tmp/openwrt.trx tclinux
    ```
-
----
 
 ### Step 3: Switch Active Boot Bank & Reboot
 
@@ -124,38 +187,37 @@ http://192.168.1.1
 ```
 You will be greeted by the **OpenWrt LuCI Dashboard**! 🎉
 
+> [!TIP]
+> If your main router also uses `192.168.1.1`, keep the JCOW414 disconnected from it until you've
+> changed its LAN address (or set it to DHCP client) to avoid an IP conflict.
+
 ---
 
 ## 🛡️ Dual-Bank Failsafe & Zero-Risk Rollback
 
 The JCOW414 flash partition layout contains two independent firmware banks:
-* **Bank 1 (`mtd4` / `tclinux`):** OpenWrt (Flashing target)
-* **Bank 2 (`mtd7` / `tclinux_slave`):** Stock Jio R2.15 (Untouched recovery bank)
+* **Bank 1 (`mtd4` / `tclinux`):** OpenWrt (flashing target)
+* **Bank 2 (`mtd7` / `tclinux_slave`):** Stock Jio R2.15 (untouched recovery bank)
 
-If you ever wish to return to the original stock firmware:
-1. Access the OpenWrt terminal via SSH: `ssh root@192.168.1.1`.
-2. Swap the boot flag back to Bank 2:
-   ```sh
-   # Swap boot flag back to Bank 2 (Stock)
-   reboot
-   ```
-*(Even in the event of an interrupted flash, the stock bootloader automatically rolls back if Bank 1 fails CRC validation).*
+To return to the stock firmware, swap the boot flag back to Bank 2 from the OpenWrt shell
+(`ssh root@192.168.1.1`) and reboot. *(Even if a flash is interrupted, the stock bootloader
+automatically rolls back if Bank 1 fails CRC validation.)*
 
 ---
 
 ## 🌐 Network Configuration & Usage Modes
 
-Because the GPON optical uplink driver is not yet in the upstream Linux kernel, the router excels as a high-performance Gigabit Wi-Fi Router, Access Point, or Managed Switch:
+Because the GPON optical uplink driver is not yet in the upstream Linux kernel, the router works as a Gigabit Wi-Fi router, access point, managed switch, or (with this fork) a NAS.
 
-### Mode 1: High-Performance Access Point / Dumb AP (Default)
-By default, all 4 Gigabit ports are bridged together (`br-lan`). Connect any Ethernet cable from your existing main router to **LAN Port 1, 2, 3, or 4**. You now have a high-speed Dual-Band (2.4 GHz + 5 GHz Wave 2) Wi-Fi access point with 432 MB RAM and gigabit switching!
+### Mode 1: Access Point / NAS behind your main router (Default)
+All 4 Gigabit ports are bridged together (`br-lan`). Connect a cable from your main router to any LAN port. To have the main router assign the JCOW414's address, set the LAN interface to **DHCP client** and set its DHCP server to **Ignore interface** in LuCI (**Network → Interfaces → LAN**).
 
 ### Mode 2: Dedicated WAN Router (Convert LAN 4 to WAN)
-If you want to use the router with a standalone ONT, cable modem, or PPPoE ISP:
-1. In the LuCI web panel, navigate to **Network** &rarr; **Interfaces**.
+For a standalone ONT, cable modem, or PPPoE ISP:
+1. In LuCI, go to **Network** &rarr; **Interfaces**.
 2. Remove `lan4` from the `br-lan` bridge device.
 3. Create a new interface named `WAN`, assign `lan4` to it, and select your protocol (DHCP client or PPPoE).
-4. Alternatively, apply it instantly via terminal:
+4. Or apply it via terminal:
    ```sh
    uci set network.wan=interface
    uci set network.wan.device='lan4'
@@ -163,80 +225,77 @@ If you want to use the router with a standalone ONT, cable modem, or PPPoE ISP:
    uci commit network
    /etc/init.d/network restart
    ```
-Now **LAN Port 4** functions as a dedicated Gigabit WAN port!
 
 ---
 
-## 🛠️ Compiling From Source
+## 🛠️ Building From Source
 
-If you want to build custom packages or compile the OpenWrt firmware yourself:
+### On macOS (Apple Silicon or Intel), with Docker
 
-1. **Install build dependencies (Ubuntu 22.04+ / WSL2):**
+```bash
+bash build_in_docker.sh
+```
+
+The script clones the OpenWrt `airoha` branch into a Docker named volume, applies
+[`openwrt/setup_config_usb.sh`](openwrt/setup_config_usb.sh), builds, and copies the images to `output/`.
+The first build takes several hours under emulation. Later builds reuse the volume and only rebuild
+what changed. See [Build environment](docs/DEV-NOTES.md#build-environment).
+
+### On Linux (Ubuntu 22.04+ / WSL2)
+
+1. **Install build dependencies:**
    ```bash
    sudo apt update && sudo apt install -y build-essential clang flex bison g++ gawk \
    gcc-multilib gettext git libncurses-dev libssl-dev python3-distutils rsync unzip zlib1g-dev file wget
    ```
-
 2. **Clone the OpenWrt source with EcoNet / Airoha support:**
    ```bash
    git clone --depth=1 -b airoha https://github.com/Sirherobrine23/openwrt.git openwrt-jcow414
    cd openwrt-jcow414
    ./scripts/feeds update -a && ./scripts/feeds install -a
    ```
-
-3. **Install the JCOW414 Device Tree:**
+3. **Apply a build configuration**: the file-server build, or upstream's base build:
    ```bash
-   cp /path/to/openwrt/en7528-sercomm-jcow414.dts target/linux/econet/dts/
+   bash /path/to/openwrt/setup_config_usb.sh   # USB File Server Edition (this fork)
+   # bash /path/to/openwrt/setup_config.sh     # base image (upstream)
    ```
-
-4. **Apply automated build configuration:**
+4. **Build:**
    ```bash
-   bash /path/to/openwrt/setup_config.sh
-   ```
-
-5. **Build the firmware:**
-   ```bash
-   # Note: Clear Windows PATH entries if building inside WSL2
-   export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
    make download -j8
    make -j$(nproc)
    ```
 
-The flashable dual-bank image will be generated under:  
-`bin/targets/econet/en7528/openwrt-*-squashfs-tclinux.trx`
+The flashable image is generated at `bin/targets/econet/en7528/openwrt-*-jiofiber_jcow414-squashfs-tclinux.trx`.
 
 ---
 
 ## 📋 Hardware Specifications
 
-| Component / Layer | Specification | Technical Details |
+| Component | Specification | Details |
 | :--- | :--- | :--- |
-| **Model** | Sercomm JCOW414 / JioFiber JCO4032 | Reliance Jio Infocomm Dual-Band Home Gateway |
-| **SoC Platform** | EcoNet EN7528HU | Dual-Core MIPS 1004Kc @ 900MHz (4 VPEs, little-endian `mipsel_24kc`) |
-| **System RAM** | 512 MB DDR3 | SK Hynix H5TQ4G63EFR (**432 MB usable** physical system RAM) |
-| **Flash Memory** | 256 MB SPI-NAND + 1 MB SPI-NOR | Micron MT29F2G01 (Firmware/Storage) + Puya P25Q80L (Stage 1 Bootloader) |
-| **Ethernet Switch** | 4x Gigabit LAN Ports | Internal EcoNet switch (1000BASE-T full duplex verified via DSA) |
-| **LAN LEDs** | Hardware GPHY Offloaded | Green & Amber status LEDs per port driven by internal PHYs |
-| **2.4 GHz Wi-Fi** | MediaTek MT7603E | 802.11b/g/n 2T2R MIMO (PCIe Bus 0, `14c3:7603`) |
-| **5 GHz Wi-Fi** | MediaTek MT7613E / MT7663 | 802.11a/n/ac Wave 2 2T2R MU-MIMO (PCIe Bus 1, `14c3:7663`) |
-| **USB Host** | 2x USB Ports | USB 2.0 / USB 3.0 Host support (Storage & 4G/5G Dongles, xHCI) |
-| **Dual-Bank Failsafe** | Dual Partition Scheme | Bank 1 (`tclinux` / `mtd4`) + Bank 2 (`tclinux_slave` / `mtd7`) |
-| **Wiki Documentation** | [OpenWrt ToH](https://openwrt.org/toh/sercomm/jcow414) | Official hardware data entry & community guide |
+| **Model** | Sercomm JCOW414 / JioFiber JCO4032 | Reliance Jio dual-band home gateway |
+| **SoC** | EcoNet EN7528HU | Dual-core MIPS 1004Kc @ 900 MHz (4 VPEs, `mipsel_24kc`) |
+| **RAM** | 512 MB DDR3 | SK Hynix H5TQ4G63EFR (~432 MB usable) |
+| **Flash** | 256 MB SPI-NAND + 1 MB SPI-NOR | Micron MT29F2G01 + Puya P25Q80L |
+| **Ethernet** | 4× Gigabit LAN | Internal EcoNet switch (DSA) |
+| **2.4 GHz Wi-Fi** | MediaTek MT7603E | 802.11b/g/n 2T2R (PCIe 0, `14c3:7603`) |
+| **5 GHz Wi-Fi** | MediaTek MT7613E / MT7663 | 802.11a/n/ac Wave 2 2T2R (PCIe 1, `14c3:7663`) |
+| **USB** | 2× USB 2.0 Type-A | xHCI controller supports USB 3.x, but **the board only wires USB 2.0** ([details](docs/DEV-NOTES.md#usb-30-investigation-hardware-is-usb-20-only)) |
+| **Dual-bank flash** | Two firmware banks | Bank 1 `tclinux` + Bank 2 `tclinux_slave` |
 
 ---
 
-## 🔍 Current Status
+## 🔍 Status
 
-- [x] **Linux 6.18 Kernel:** Boots cleanly on EcoNet EN7528HU SoC with full 4 VPE CPU detection.
-- [x] **Memory Management:** Full 432 MB physical DDR3 RAM mapped and operational.
-- [x] **Network Switch:** All 4 Gigabit Ethernet LAN ports active with link speed negotiation and DSA bridge.
-- [x] **Dual-Band Wi-Fi:** 2.4 GHz (MT7603E) & 5 GHz (MT7613E/MT7663) fully functional with factory NVMEM calibration.
-- [x] **USB 2.0 / USB 3.0 Host:** SuperSpeed xHCI controller active with dual independent 5V VBUS power regulators.
-- [x] **Web UI:** LuCI bootstrap web administration interface running out of the box with SSL at `192.168.1.1`.
-- [x] **Storage Overlay:** Persistent UBIFS writable overlay over MTD-concatenated virtual flash (`rootfs_data`).
-- [x] **Factory `.trx` Packaging:** EcoNet `HDR2` container with custom LZMA compression for stock MTD flasher compatibility.
-- [x] **Zero-Risk Rollback:** Dual-bank safe flashing keeps stock firmware in Bank 2 as an instant fallback.
-- [ ] **GPON SFP/PON:** Optical uplink driver not yet in upstream kernel (device works as a Gigabit Wi-Fi Router / AP / Managed Switch).
+- [x] Linux 6.18 kernel, all 4 VPEs, 432 MB RAM
+- [x] 4× Gigabit LAN (DSA), dual-band Wi-Fi with factory calibration, LAN LEDs
+- [x] LuCI web interface, persistent UBIFS overlay, dual-bank rollback
+- [x] **USB storage**: NTFS (`ntfs3`), ext4, exFAT, FAT32; hot-plug mount and share *(this fork)*
+- [x] **SMB (Samba4) and FTP (vsftpd)** file sharing with authenticated users *(this fork)*
+- [ ] **ksmbd** in-kernel SMB server *(this fork, v1.2 in progress)*
+- [ ] USB 3.0 SuperSpeed: **not possible on this board** (USB 2.0 connectors only)
+- [ ] Wi-Fi client / repeater mode ([known issue](docs/DEV-NOTES.md#known-issues))
+- [ ] GPON optical uplink (driver not in upstream kernel)
 
 ---
 
@@ -244,47 +303,43 @@ The flashable dual-bank image will be generated under:
 
 ```
 jiofiber-jcow414-openwrt/
+├── build_in_docker.sh                 # macOS/Linux Docker build (this fork)
 ├── docs/
+│   ├── DEV-NOTES.md                   # Build, USB 3.0 investigation, performance notes (this fork)
 │   └── screenshots/
-│       └── Openwrt_dashboard.png                            # Live verified LuCI system status
+├── files/
+│   └── usb-fileserver/                # File-server configs + setup guide (this fork)
+│       ├── README.md
+│       ├── 10-automount               # Hot-plug auto-mount & auto-share script
+│       ├── vsftpd.conf
+│       └── smb-tuning.conf
 ├── openwrt/
-│   ├── Build/                                               # Pre-compiled OpenWrt factory firmware binaries
-│   │   ├── openwrt-jiofiber_jcow414_v1.1.trx                # Flashable factory image v1.1
-│   │   ├── openwrt-jiofiber_jcow414_v1.0.trx                # Flashable factory image v1.0
-│   │   └── sha256sums                                       # Cryptographic checksums
-│   ├── en7528-sercomm-jcow414.dts                           # Linux Device Tree Source for JCOW414
-│   └── setup_config.sh                                      # Automated build configuration script
-├── tools/
-│   ├── JioFiber_Universal_Root_Unlocker_For_Windows.bat      # 1-Click Windows root injector
-│   └── JioFiber_Universal_Root_Unlocker_For_mac_linux.py     # 1-Click Python Linux/macOS root injector
-├── .gitignore
-├── LICENSE                                                  # GNU General Public License v2.0
-├── README.md                                                # Project Documentation & Flashing Guide
-└── TESTING.md                                               # Hardware Verification & Testing Matrix
+│   ├── Build/                         # Upstream prebuilt base images
+│   ├── en7528-sercomm-jcow414.dts     # Device tree source (upstream)
+│   ├── setup_config.sh                # Base build config (upstream)
+│   └── setup_config_usb.sh            # USB File Server build config (this fork)
+├── tools/                             # Root-access unlock scripts (upstream)
+├── LICENSE
+├── README.md
+└── TESTING.md
 ```
 
 ---
 
-## 👨‍💻 Author & Contact
+## 🙏 Credits
 
-* **Anand ([@Asjohn720](https://github.com/Asjohn720))** — Device Tree Source (`en7528-sercomm-jcow414.dts`), kernel memory mapping, dual-bank packaging, and OpenWrt compilation.
-  - 🌐 **GitHub:** [@Asjohn720](https://github.com/Asjohn720)
-  - 🐦 **X (Twitter):** [@asjohn720](https://x.com/asjohn720)
-  - 📸 **Instagram:** [@asjohn720](https://www.instagram.com/asjohn720)
-
-### 🤝 Acknowledgments & Credits
-
-* **zke-7D6 ([zke-7D6/jio-jcow414-research](https://github.com/zke-7D6/jio-jcow414-research))** — Initial JCOW414 hardware teardown, UART serial pinout analysis, and bootloader research.
-* **gpsarathy ([gpsarathy/JioFiber-Home-Gateway](https://github.com/gpsarathy/JioFiber-Home-Gateway))** — Static firmware decryption keys archive and JioFiber Home Gateway research.
-* **The OpenWrt Project** — The extensible open-source Linux operating system for embedded routers.
-* **Airoha / EcoNet Linux Developers** — Kernel 6.x EcoNet EN75xx platform staging tree.
-* **Community Contributors** — Hardware teardown and research documentation.
+* **Anand ([@Asjohn720](https://github.com/Asjohn720))**: original JCOW414 OpenWrt port: device tree, kernel memory mapping, dual-bank packaging, root-access tools and flashing guide. ([GitHub](https://github.com/Asjohn720) · [X](https://x.com/asjohn720) · [Instagram](https://www.instagram.com/asjohn720))
+* **zke-7D6 ([zke-7D6/jio-jcow414-research](https://github.com/zke-7D6/jio-jcow414-research))**: initial hardware teardown, UART pinout and bootloader research.
+* **gpsarathy ([gpsarathy/JioFiber-Home-Gateway](https://github.com/gpsarathy/JioFiber-Home-Gateway))**: firmware archive and decryption research.
+* **Sirherobrine23 ([openwrt `airoha` branch](https://github.com/Sirherobrine23/openwrt))** and the **EcoNet / Airoha Linux developers**: the EN75xx platform support this builds on.
+* **The OpenWrt Project**.
+* **[@Vynex](https://github.com/Vynex)**: USB File Server Edition (this fork).
 
 ---
 
 ## ⚖️ Legal Disclaimer & Fair Use Notice
 
-This project is an independent academic, educational, and hardware preservation initiative conducted strictly on privately owned, fully paid consumer hardware:
+*(From the upstream project.)* This project is an independent academic, educational, and hardware preservation initiative conducted strictly on privately owned, fully paid consumer hardware:
 
 * **Lawful Interoperability:** Research and development are carried out under lawful interoperability doctrines (including **Section 52(1)(ab) of the Indian Copyright Act, 1957**, which explicitly permits the reverse engineering and adaptation of computer programs to achieve interoperability with other programs or devices, and international Fair Use principles).
 * **No ISP Infrastructure Targeted:** At no point was any telecommunications infrastructure, ISP network, optical line terminal (OLT), authentication server, or subscriber database accessed, modified, or compromised. This project does NOT bypass ISP billing, does NOT grant unauthorized network access, and does NOT interact with any live telecommunications backend.
@@ -295,4 +350,4 @@ This project is an independent academic, educational, and hardware preservation 
 
 ## 📄 License
 
-This project is licensed under the [GNU General Public License v2.0](LICENSE).
+See [LICENSE](LICENSE) (MIT, inherited from the upstream project). OpenWrt itself is licensed under the GPL.

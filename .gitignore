@@ -23,3 +23,16 @@ Thumbs.db
 *~
 .vscode/
 .idea/
+
+# --- Fork additions ---
+# Build output (published via GitHub Releases instead)
+output/
+# Stock router config backups: device-specific, may contain ISP credentials. NEVER commit.
+*.enc
+# Proprietary stock Jio firmware and local copies of images
+tools/fw/
+tools/*.trx
+# Local session notes (a cleaned version lives in docs/DEV-NOTES.md)
+HANDOFF.md
+# Force a feeds update on the next Docker build (see build_in_docker.sh)
+.force-feeds-update
