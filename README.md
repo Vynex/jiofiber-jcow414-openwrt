@@ -223,10 +223,7 @@ The script:
 ##### A.3 Restore the patched backup & connect via Telnet
 1. In the router web panel, go to **Maintenance** &rarr; **Backup/Restore**.
 2. Under **Restore**, choose the `*_root.enc` file the script created and click **Restore**.
-3. > [!TIP]
-   > The web UI will show `"Failed to update configuration (checksum error)"`.
-   > **This is normal** — the injected payload already executed in memory as root before the
-   > checksum was verified. Telnet is now active!
+3. The web UI might show `"Failed to update configuration (checksum error)"`. **This is normal** — the injected payload already executed in memory as root before the checksum was verified. Telnet is now active!
 4. Open your terminal and connect:
    ```bash
    telnet 192.168.29.1 23
@@ -273,8 +270,7 @@ Or the original upstream scripts:
 ##### B.4 Restore the patched backup & connect via Telnet
 1. In the router web panel, go to **Maintenance** &rarr; **Backup/Restore**.
 2. Under **Restore**, choose the patched `.enc` file and click **Restore**.
-3. > [!TIP]
-   > `"Failed to update configuration (checksum error)"` is normal — the payload already executed.
+3. `"Failed to update configuration (checksum error)"` is normal — the payload already executed.
 4. Connect via Telnet:
    ```bash
    telnet 192.168.29.1 23
@@ -301,7 +297,6 @@ Or the original upstream scripts:
    ```
    Verify the download completed — `ls -la /tmp/openwrt.trx` should show ~13–14 MB, matching the release.
 4. Flash the factory image into **Bank 1 (`tclinux`)**:
-   > [!IMPORTANT]
    > The `-f` force flag is **strictly mandatory** to bypass the stock Broadcom/EcoNet TRX header signature validation:
    ```sh
    mtd -f write /tmp/openwrt.trx tclinux
