@@ -24,7 +24,7 @@ CONFIG_PACKAGE_luci-theme-bootstrap=y
 CONFIG_IMAGEOPT=y
 CONFIG_VERSIONOPT=y
 CONFIG_VERSION_DIST="OpenWrt-Asjohn720"
-CONFIG_VERSION_NUMBER="1.1-usb"
+CONFIG_VERSION_NUMBER="1.2-usb-ksmbd"
 CONFIG_VERSION_CODE="JCOW414"
 
 # --- USB storage support ---
@@ -49,7 +49,15 @@ CONFIG_PACKAGE_fdisk=y
 CONFIG_PACKAGE_vsftpd=y
 
 # --- Samba4 (read-write from macOS Finder) ---
+# Kept as a fallback; disable its service when ksmbd is in use (both use port 445).
 CONFIG_PACKAGE_luci-app-samba4=y
+
+# --- ksmbd (in-kernel SMB server, lighter on CPU than Samba) ---
+# luci-app-ksmbd pulls in ksmbd-server (ksmbd.adduser/addshare/control) and kmod-fs-ksmbd.
+# ksmbd-hotplug is deliberately NOT included: it auto-shares drives read-only with guest access.
+CONFIG_PACKAGE_kmod-fs-ksmbd=y
+CONFIG_PACKAGE_ksmbd-server=y
+CONFIG_PACKAGE_luci-app-ksmbd=y
 
 # --- User management ---
 CONFIG_PACKAGE_shadow-useradd=y
