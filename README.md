@@ -31,6 +31,7 @@ SMB server (Samba4 or ksmbd) and FTP included, plus a hot-plug script that mount
 | 🍎 | **macOS-friendly Docker build** | [`build_in_docker.sh`](build_in_docker.sh) builds on Apple Silicon/Intel Macs (case-sensitive volume, incremental rebuilds) |
 | 🔍 | **USB 3.0 investigation** | The JCOW414's USB ports are **USB 2.0 only**: no SuperSpeed contacts on the connectors. [Details](docs/DEV-NOTES.md#usb-30-investigation-hardware-is-usb-20-only) |
 | 📊 | **Measured file-server performance** | Real read/write numbers, CPU analysis and tuning notes. [Details](docs/DEV-NOTES.md#file-server-performance) |
+| 🔓 | **R2.52+ root access** | Root from firmware up to R2.57 without a web-panel downgrade. Per-device key brute-force, salt reuse, checksum fix. [Script](tools/jiofiber_backup_patcher.py) · [Details](docs/FLASHING-FROM-R2.52.md) |
 
 ---
 
@@ -100,63 +101,192 @@ writes). In this setup the Wi-Fi network path, not the router, set the read limi
 
 ## 📖 Full Flashing Guide From Stock Firmware
 
-*(From the upstream project.)* You do **not** need to open your router or solder serial wires.
-Flashing is done entirely over the network using the stock web panel and a root Telnet shell.
+You do **not** need to open your router or solder serial wires. Flashing is done entirely over
+the network using the stock web panel and a root Telnet shell.
 
-### Step 1: Gain Root Access (Automated 1-Click Method)
+There are two paths to root access depending on your current firmware. **Method A** is
+recommended — it works from any firmware version without downgrading.
+
+| Method | Starting firmware | Downgrade needed? | Tested on |
+| :--- | :--- | :--- | :--- |
+| **A — Root directly** *(recommended)* | Any (R2.15 – R2.57+) | No | JCO4032 R2.57 |
+| **B — Downgrade first** *(upstream / classic)* | Versions that accept the R2.15 web-panel downgrade | Yes | JCOW414 R2.15 |
+
+---
+
+### Step 1: Gain Root Access
+
+#### Method A — Root directly from any firmware *(recommended)*
+
+This method was developed after successfully rooting and flashing a **JCO4032 running firmware
+R2.57** — no downgrade required. It works on R2.15 through R2.57+ and flashes OpenWrt directly
+from whatever firmware you are on. See [docs/FLASHING-FROM-R2.52.md](docs/FLASHING-FROM-R2.52.md)
+for the full technical background.
 
 > [!NOTE]
-> **Why do this?** Modern Jio firmware versions (R2.41 / R2.52) lock the root account with randomized passwords. Downgrading to R2.15 allows us to decrypt the router's configuration file, inject a command that launches a root Telnet server, and set our own known password (`password`).
+> **Why does this work?** Firmware >= R2.39 changed the backup encryption from a fixed
+> model-wide passphrase to a per-device key derived from the router's serial number, default
+> SSID and a firmware key string. The patcher script below brute-forces this key automatically.
 
-#### 1.1 Downgrade Router to R2.15
-1. Download these two official signed firmware files to your computer:
-   * **Firmware Image:** [`SRCMTF1_JCOW414_R2.15.img`](https://raw.githubusercontent.com/gpsarathy/JioFiber-Home-Gateway/master/Firmwares/JCOW414/2.15/SRCMTF1_JCOW414_R2.15.img) (or via [Jio OTA Mirror](http://fota.slv.fxd.jiophone.net/ONT/Sercomm/JCOW414/SRCMTF1_JCOW414_R2.15.img))
-   * **Signature File:** [`SRCMTF1_JCOW414_R2.15.sig`](https://raw.githubusercontent.com/gpsarathy/JioFiber-Home-Gateway/master/Firmwares/JCOW414/2.15/SRCMTF1_JCOW414_R2.15.sig) (or via [Jio OTA Mirror](http://fota.slv.fxd.jiophone.net/ONT/Sercomm/JCOW414/SRCMTF1_JCOW414_R2.15.sig))
-2. Open your browser and go to `http://192.168.29.1` (Default login: `admin` / `Jiocentrum` or your Wi-Fi password).
-3. Navigate to: **Administrator** &rarr; **Maintenance** &rarr; **Firmware Upgrade**.
-4. Select both files (`.img` and `.sig`) and click **Proceed**. Wait ~2–3 minutes while the router reboots into R2.15.
-
-#### 1.2 Download Your Config Backup
-1. After reboot, log back in to `http://192.168.29.1`.
+##### A.1 Download your config backup
+1. Log in to `http://192.168.29.1` (default: `admin` / `Jiocentrum` or your Wi-Fi password).
 2. Go to: **Administrator** &rarr; **Maintenance** &rarr; **Backup/Restore**.
-3. Click the **Backup** button. Your browser downloads a file named like `RSVXXXXXXXXXXX_JCOW414.enc`.
 
 > [!WARNING]
-> This backup is tied to your device and may contain your ISP credentials. Never upload it or commit it to a public repository.
+> **R2.57 hides the Backup/Restore UI.** On firmware R2.57 (and possibly later versions), Jio
+> has commented out the backup and restore forms in the HTML. The page loads but the buttons are
+> missing. To bring them back:
+>
+> 1. Navigate to the **Factory Default Settings** page (under Maintenance).
+> 2. Right-click on **"Factory Default settings"** and choose **Inspect** to open your
+>    browser's developer tools.
+> 3. In the Elements panel, locate the HTML comment block (`<!-- ... -->`) that contains the
+>    backup and restore forms.
+> 4. Right-click the comment node, choose **Edit as HTML**, then remove `<!--` from the front
+>    and `-->` from the end. Press Enter / click outside to apply.
+> 5. The Backup and Restore buttons will now appear on the page.
+>
+> When you later need to **Restore** the patched backup (Step A.3), the restore form has a
+> hidden field `thispage` set to `backupRestore.html`. **Change it to `factoryDefault.html`**
+> (edit the value in the developer tools) or the form submission will fail.
 
-#### 1.3 Run 1-Click Auto-Patch Script
-To inject the root payload into your downloaded backup:
+3. Click **Backup**. Your browser downloads a file like `RSVXXXXXXXXXXX_JCO4032.enc`.
 
-* **On Windows (1-Click Standalone):**
-  Download [`JioFiber_Universal_Root_Unlocker_For_Windows.bat`](tools/JioFiber_Universal_Root_Unlocker_For_Windows.bat).
-  👉 **Drag & drop** your downloaded `RSV..._JCOW414.enc` file directly onto the `.bat` file (or double-click it!).
+> [!WARNING]
+> This backup is tied to your device and may contain your ISP credentials. Never upload it or
+> commit it to a public repository.
 
-* **On Linux / macOS (Python):**
-  ```bash
-  python3 tools/JioFiber_Universal_Root_Unlocker_For_mac_linux.py
-  ```
+##### A.2 Patch the backup (Python — works on Windows, macOS, Linux)
 
-*(Advanced users can also manually decrypt and re-encrypt using OpenSSL with passphrase `"BE F2 26 75 7C B1 49 CB 04 CD CA 84 DC 5B E9 55"`).*
+You will need:
+- **Python 3** and **OpenSSL** (both preinstalled on macOS and most Linux distros; on Windows,
+  install [Python](https://www.python.org/downloads/) and [OpenSSL](https://slproweb.com/products/Win32OpenSSL.html)
+  or use WSL).
+- Your router's **default SSID suffix** — the part after `JioFiber-` on the router's label
+  (e.g. if the label says `JioFiber-xAbC3`, the suffix is `xAbC3`).
 
-This instantly creates **`backup_root_ready.enc`** in your folder!
+```bash
+python3 tools/jiofiber_backup_patcher.py <your_backup>.enc --ssid <SUFFIX>
+```
 
-#### 1.4 Upload Modified Backup & Connect
+Example (replace `xAbC3` with your own suffix):
+```bash
+python3 tools/jiofiber_backup_patcher.py RSVXXXXXXXXXXX_JCO4032.enc --ssid xAbC3
+```
+
+If you omit `--ssid`, the script will prompt you for it interactively when needed.
+
+The script:
+1. Tries the fixed R2.15 keys first (works if you already downgraded).
+2. If those fail, brute-forces the per-device key using your serial number (auto-detected from
+   the filename) and SSID suffix.
+3. Decrypts the config, injects the root Telnet payload, recomputes the `config.checksum`, and
+   re-encrypts using the **original salt** (required — the router rejects files encrypted with a
+   different salt).
+4. Writes the patched file with the product class in the filename (e.g.
+   `RSVXXXXXXXXXXX_JCO4032_root.enc`) — the router's web UI rejects filenames that don't
+   contain the product class.
+
+<details>
+<summary>Sample output</summary>
+
+```
+=================================================================
+  JioFiber Backup Patcher — Root Unlock
+  Supports R2.15 (fixed keys) and R2.39+ (per-device keys)
+=================================================================
+
+  Input file : RSVXXXXXXXXXX_JCO4032.enc
+  Serial     : RSVXXXXXXXXXX
+  Product    : JCO4032
+  Salt       : xxxxxxxxxxxxxxxx
+
+[1/4] Trying fixed R2.15 keys...
+[!]   Fixed keys failed — this backup is from firmware >= R2.39.
+
+[1/4] Brute-forcing per-device key (serial=RSVXXXXXXXXXX, ssid=xAbC3)...
+[+]   Key found (derived): XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+[2/4] Injecting root Telnet payload into config line 1...
+      New checksum: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+[3/4] Re-encrypting with original salt...
+[4/4] Verifying round-trip decryption...
+      Round-trip verification passed!
+
+=================================================================
+  SUCCESS! Patched backup written to:
+  RSVXXXXXXXXXX_JCO4032_root.enc
+=================================================================
+```
+
+</details>
+
+##### A.3 Restore the patched backup & connect via Telnet
 1. In the router web panel, go to **Maintenance** &rarr; **Backup/Restore**.
-2. Under **Restore**, choose `backup_root_ready.enc` and click **Restore**.
+2. Under **Restore**, choose the `*_root.enc` file the script created and click **Restore**.
 3. > [!TIP]
-   > **Normal & Expected Notice:** The web UI will show:
-   > `"Failed to update configuration (checksum error)"`
-   > **Do NOT panic!** The router executed your injected payload in memory as root *before* checking the checksum. Telnet root shell is now active!
-4. Open your terminal (or PuTTY) and connect via Telnet:
+   > The web UI will show `"Failed to update configuration (checksum error)"`.
+   > **This is normal** — the injected payload already executed in memory as root before the
+   > checksum was verified. Telnet is now active!
+4. Open your terminal and connect:
    ```bash
    telnet 192.168.29.1 23
    ```
    * **Username:** `root`
    * **Password:** `password`
 
-You now have full root access to your JCOW414 router! 🎉
+You now have root access — proceed to Step 2 to flash OpenWrt.
+
+---
+
+#### Method B — Downgrade to R2.15 first *(upstream / classic)*
+
+This is the original upstream method. Use it if the web-panel downgrade works from your
+current firmware.
+
+##### B.1 Downgrade router to R2.15
+1. Download to your computer:
+   * **Firmware Image:** [`SRCMTF1_JCOW414_R2.15.img`](https://raw.githubusercontent.com/gpsarathy/JioFiber-Home-Gateway/master/Firmwares/JCOW414/2.15/SRCMTF1_JCOW414_R2.15.img) (or via [Jio OTA Mirror](http://fota.slv.fxd.jiophone.net/ONT/Sercomm/JCOW414/SRCMTF1_JCOW414_R2.15.img))
+   * **Signature File:** [`SRCMTF1_JCOW414_R2.15.sig`](https://raw.githubusercontent.com/gpsarathy/JioFiber-Home-Gateway/master/Firmwares/JCOW414/2.15/SRCMTF1_JCOW414_R2.15.sig) (or via [Jio OTA Mirror](http://fota.slv.fxd.jiophone.net/ONT/Sercomm/JCOW414/SRCMTF1_JCOW414_R2.15.sig))
+2. Open `http://192.168.29.1` (default login: `admin` / `Jiocentrum` or your Wi-Fi password).
+3. Navigate to: **Administrator** &rarr; **Maintenance** &rarr; **Firmware Upgrade**.
+4. Select both files and click **Proceed**. Wait ~2–3 minutes for the reboot.
+
+##### B.2 Download your config backup
+1. After reboot, log back in to `http://192.168.29.1`.
+2. Go to: **Administrator** &rarr; **Maintenance** &rarr; **Backup/Restore**.
+3. Click **Backup**. Your browser downloads a file like `RSVXXXXXXXXXXX_JCOW414.enc`.
+
+> [!WARNING]
+> This backup is tied to your device and may contain your ISP credentials. Never upload it or commit it to a public repository.
+
+##### B.3 Patch the backup
+
+You can use either the new patcher (no `--ssid` needed on R2.15):
+```bash
+python3 tools/jiofiber_backup_patcher.py <your_backup>.enc
+```
+
+Or the original upstream scripts:
+* **Windows:** drag & drop the `.enc` onto [`JioFiber_Universal_Root_Unlocker_For_Windows.bat`](tools/JioFiber_Universal_Root_Unlocker_For_Windows.bat).
+* **Linux / macOS:** `python3 tools/JioFiber_Universal_Root_Unlocker_For_mac_linux.py`
+
+##### B.4 Restore the patched backup & connect via Telnet
+1. In the router web panel, go to **Maintenance** &rarr; **Backup/Restore**.
+2. Under **Restore**, choose the patched `.enc` file and click **Restore**.
+3. > [!TIP]
+   > `"Failed to update configuration (checksum error)"` is normal — the payload already executed.
+4. Connect via Telnet:
+   ```bash
+   telnet 192.168.29.1 23
+   ```
+   * **Username:** `root` / **Password:** `password`
+
+---
 
 ### Step 2: Download & Flash the OpenWrt Factory Image (.trx)
+
+> [!IMPORTANT]
+> You need an active root Telnet shell (from Step 1) before proceeding.
 
 1. Download a `.trx` image from this fork's [Releases](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases) (or the base image from [upstream](https://github.com/Asjohn720/jiofiber-jcow414-openwrt/releases)) and verify its SHA-256 checksum.
 2. On your PC, open a terminal in the folder where you saved the `.trx` file and start a local HTTP server:
@@ -169,6 +299,7 @@ You now have full root access to your JCOW414 router! 🎉
    # Replace <YOUR_PC_IP> with your computer's actual LAN IP (e.g., 192.168.29.x)
    wget http://<YOUR_PC_IP>:8000/<image>.trx -O openwrt.trx
    ```
+   Verify the download completed — `ls -la /tmp/openwrt.trx` should show ~13–14 MB, matching the release.
 4. Flash the factory image into **Bank 1 (`tclinux`)**:
    > [!IMPORTANT]
    > The `-f` force flag is **strictly mandatory** to bypass the stock Broadcom/EcoNet TRX header signature validation:
@@ -309,6 +440,7 @@ jiofiber-jcow414-openwrt/
 ├── build_in_docker.sh                 # macOS/Linux Docker build (this fork)
 ├── docs/
 │   ├── DEV-NOTES.md                   # Build, USB 3.0 investigation, performance notes (this fork)
+│   ├── FLASHING-FROM-R2.52.md         # Technical notes on rooting from R2.52+ firmware (this fork)
 │   └── screenshots/
 ├── files/
 │   └── usb-fileserver/                # File-server configs + setup guide (this fork)
@@ -321,7 +453,10 @@ jiofiber-jcow414-openwrt/
 │   ├── en7528-sercomm-jcow414.dts     # Device tree source (upstream)
 │   ├── setup_config.sh                # Base build config (upstream)
 │   └── setup_config_usb.sh            # USB File Server build config (this fork)
-├── tools/                             # Root-access unlock scripts (upstream)
+├── tools/
+│   ├── jiofiber_backup_patcher.py     # Root-unlock patcher for all firmware versions (this fork)
+│   ├── JioFiber_Universal_Root_Unlocker_For_Windows.bat   # Original R2.15 unlocker (upstream)
+│   └── JioFiber_Universal_Root_Unlocker_For_mac_linux.py  # Original R2.15 unlocker (upstream)
 ├── LICENSE
 ├── README.md
 └── TESTING.md
@@ -334,6 +469,7 @@ jiofiber-jcow414-openwrt/
 * **Anand ([@Asjohn720](https://github.com/Asjohn720))**: original JCOW414 OpenWrt port: device tree, kernel memory mapping, dual-bank packaging, root-access tools and flashing guide. ([GitHub](https://github.com/Asjohn720) · [X](https://x.com/asjohn720) · [Instagram](https://www.instagram.com/asjohn720))
 * **zke-7D6 ([zke-7D6/jio-jcow414-research](https://github.com/zke-7D6/jio-jcow414-research))**: initial hardware teardown, UART pinout and bootloader research.
 * **gpsarathy ([gpsarathy/JioFiber-Home-Gateway](https://github.com/gpsarathy/JioFiber-Home-Gateway))**: firmware archive and decryption research.
+* **itsyourap / JFC-Group ([JF-Customisation](https://github.com/JFC-Group/JF-Customisation))**: per-device key derivation research (`keyguesser.py`) for firmware >= R2.39.
 * **Sirherobrine23 ([openwrt `airoha` branch](https://github.com/Sirherobrine23/openwrt))** and the **EcoNet / Airoha Linux developers**: the EN75xx platform support this builds on.
 * **The OpenWrt Project**.
 * **[@Vynex](https://github.com/Vynex)**: USB File Server Edition (this fork).
