@@ -257,8 +257,21 @@ show whether the limit is the Wi-Fi/main-router path or the JCOW414's own Ethern
 - **NTFS permissions:** `ntfs3` doesn't store Linux permissions, and the default mount let only root
   write inside existing folders. Mounting with `umask=000` lets the download programs (which run as
   their own users) and SMB/FTP users all read and write.
+- **Turn uTP off.** With uTP on, a torrent ran at **1.95 MB/s**: only 3 TCP peers, Transmission at 46% of
+  one CPU thread and the router 83% idle. uTP's congestion control runs in userspace and backs off on any
+  latency, so it throttled itself rather than hitting a hardware limit. With `utp_enabled=false` the same
+  torrent reached **7.1 MB/s** (12 TCP peers, Transmission at 97% of one thread). A desktop PC got ~11 MB/s
+  on the same torrent.
+- **Turn pre-allocation off.** With `preallocation=1`, adding a 6.9 GB torrent wrote the whole file to the
+  NTFS drive before downloading, and the RPC/web UI stopped answering for minutes (connections piled up in
+  the listen queue). `preallocation=0` avoids this.
+- **Encryption (optional):** `encryption=0` (prefer unencrypted, still accepts encrypted peers) measured
+  7.3 / 8.1 / 8.9 MB/s against 7.1 MB/s with the default `1`. That's a 10–25% gain, though partly the swarm
+  speeding up over time. Not made a default because some ISPs throttle unencrypted BitTorrent.
+- **Ceiling:** Transmission's main loop is single-threaded, and at ~8–9 MB/s it uses a full CPU thread
+  while the router is still ~65% idle overall. That's the torrent limit on this SoC.
 - **Incoming connections:** behind a main router without port forwarding, BitTorrent still works with
-  outgoing connections only. A Debian ISO test torrent reached ~3.2 MB/s from 55 peers within a minute.
+  outgoing connections only, as the numbers above show.
 - **Installing on a running router:** these are userspace packages, so they can be installed onto an
   existing `v1.2` image with `apk add` from the build's output (same signing key), with no reflash.
 

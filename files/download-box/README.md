@@ -57,9 +57,17 @@ each browser needs this once.
 
 ## Notes
 
-- **Speed:** a test torrent reached ~3.2 MB/s with 55 peers. Without port forwarding on your main
-  router, other peers can't connect to you, so some torrents may be slower. Downloads are also limited
-  by the USB 2.0 drive and the router's CPU.
+- **Speed:** expect up to **~8–9 MB/s** for torrents in Transmission (a desktop PC got ~11 MB/s on the
+  same torrent). Transmission's main work runs on one CPU thread, and at that speed it uses all of it,
+  so this is the ceiling on this router. Without port forwarding on your main router other peers can't
+  connect to you, so rare torrents may be slower.
+- **Tuning that matters (already set by the script):** uTP off and pre-allocation off. With uTP on, the
+  same torrent ran at ~2 MB/s; with pre-allocation on, adding a large torrent wrote the whole file to
+  the drive first and left the web UI unresponsive for minutes.
+- **Optional:** `uci set transmission.@transmission[0].encryption='0'; uci commit transmission;
+  /etc/init.d/transmission restart` makes Transmission *prefer* unencrypted peers (encrypted ones are
+  still accepted). It saves CPU and gave roughly 10–25% more speed in our test, but if your ISP throttles
+  unencrypted BitTorrent traffic it can be slower. Try it and compare.
 - **Only one copy of each download:** don't add the same torrent to both programs.
 - **Files over SMB:** you can open, move, rename and delete downloaded files from your computer.
 - **Unplugging the drive** stops both programs first. Plug it back in and they continue where they left off.

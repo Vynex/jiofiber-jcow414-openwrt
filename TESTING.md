@@ -108,6 +108,7 @@ This document tracks physical hardware testing, peripheral bringup, driver verif
 * **Observations:**
   - **aria2:** HTTPS download completed after setting `ca_certificate` (without it: `unable to get local issuer certificate`). AriaNg loads at `/ariang`; RPC answers on port 6800.
   - **Transmission:** added a Debian netinst torrent by HTTPS URL; reached ~3.2 MB/s from 55 peers within a minute, with no incoming port forwarding. Router ~78% idle, Transmission ~12% CPU. The web UI rejects requests without a password (HTTP 401).
+  - **Throughput tuning (real-world torrent, same one a desktop PC downloads at ~11 MB/s):** uTP on: 1.95 MB/s (3 TCP peers, Transmission 46% of one thread). uTP off: 7.1 MB/s (12 peers, 97%). uTP off + prefer-unencrypted: 7.3–8.9 MB/s (18–21 peers, ~one full thread). The ceiling is Transmission's single main thread. Pre-allocation of a 6.9 GB file left the web UI unresponsive for minutes; it's now off.
   - Downloads land in `Downloads/Transmission` and `Downloads/aria2`; state is kept on the drive in `.downloadbox/`. Downloaded files can be deleted over SMB.
   - **Drive handling:** a simulated unplug stops both programs (waiting ~5 s for Transmission to exit) before unmounting; replugging starts them again. After a reboot both start automatically via `/etc/rc.local`.
 * **Details:** [docs/DEV-NOTES.md](docs/DEV-NOTES.md#download-box-notes) · Guide: [files/download-box/README.md](files/download-box/README.md)
