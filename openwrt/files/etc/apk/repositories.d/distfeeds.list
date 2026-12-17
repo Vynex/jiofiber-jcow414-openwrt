@@ -1,0 +1,5 @@
+# OpenWrt-Vynex: remote package feeds are disabled on purpose.
+# This image uses a custom kernel; kernel modules (kmod-*) from the official OpenWrt snapshot
+# feeds won't match it, and `apk upgrade` could leave the router unbootable.
+# To use the official feeds anyway (at your own risk), uncomment lines such as:
+#https://downloads.openwrt.org/snapshots/packages/mipsel_24kc/packages/packages.adb

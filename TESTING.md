@@ -7,7 +7,7 @@
 [![LAN Status](https://img.shields.io/badge/LAN-4x%201Gbps%20PASSED-blueviolet.svg)](#phase-1-lan--switch-performance-test)
 [![Main Documentation](https://img.shields.io/badge/Docs-README.md-yellow.svg)](README.md)
 
-This document tracks physical hardware testing, peripheral bringup, driver verification, and operational stability of **OpenWrt 23.05 (Kernel 6.18.55)** on the **Sercomm JioFiber JCOW414 / JCO4032** home gateway.
+This document tracks physical hardware testing, peripheral bringup, driver verification, and operational stability of **OpenWrt 23.05 (Kernel 6.18.55)** on the **Sercomm JioFiber JCOW414 / JCO4032** home gateway. Phases 1–7 come from the original port; Phases 5 (USB 3.0 findings), 8 and 9 were added by the **OpenWrt-Vynex** fork (kernel 6.18.64).
 
 > 📖 **Flashing Guide & Source Code:** Return to the primary [Project Documentation (README.md)](README.md).
 
@@ -102,7 +102,7 @@ This document tracks physical hardware testing, peripheral bringup, driver verif
   - Hot-plug script (v1.2) tested with simulated plug/unplug events: no duplicate shares for drives already mounted at boot, and shares are removed even when the drive was already unmounted.
 * **Details:** [docs/DEV-NOTES.md](docs/DEV-NOTES.md#file-server-performance) · Setup guide: [files/usb-fileserver/README.md](files/usb-fileserver/README.md)
 
-### Phase 9: Download Box (fork: `v1.3-usb-dlbox`)
+### Phase 9: Download Box (fork: `v1.3.0`)
 * **Status:** **PASSED**
 * **Setup:** Transmission 4.1.3 and aria2 1.37.0 + AriaNg 1.3.15, configured with [`setup-download-box.sh`](files/download-box/setup-download-box.sh); same drive and network as Phase 8, Samba4 as SMB server.
 * **Observations:**
@@ -117,8 +117,12 @@ This document tracks physical hardware testing, peripheral bringup, driver verif
 
 ## 👨‍💻 Tested & Maintained By
 
+**Original port (Phases 1–7):**
+
 * **Anand ([@Asjohn720](https://github.com/Asjohn720))**
   - 🌐 **GitHub:** [@Asjohn720](https://github.com/Asjohn720)
   - 🐦 **X (Twitter):** [@asjohn720](https://x.com/asjohn720)
   - 📸 **Instagram:** [@asjohn720](https://www.instagram.com/asjohn720)
-* **[@Vynex](https://github.com/Vynex)**: USB File Server Edition testing (Phase 5 USB 3.0 findings, Phases 8–9)
+**OpenWrt-Vynex fork (Phase 5 USB 3.0 findings, Phases 8–9):**
+
+* **[@Vynex](https://github.com/Vynex)**: maintainer of this fork

@@ -1,8 +1,11 @@
 #!/bin/bash
 # ==============================================================================
-# OpenWrt Build Configuration for Sercomm JioFiber JCOW414 — USB File Server
-# Based on setup_config.sh by Anand (@Asjohn720)
-# Adds: USB storage, ext4, block-mount, vsftpd, Samba4, disk utilities
+# OpenWrt-Vynex build configuration for the Sercomm JioFiber JCOW414
+# (USB NAS + download box). Maintained by @Vynex.
+# Based on setup_config.sh from the original JCOW414 port by Anand (@Asjohn720).
+# Adds: USB storage, NTFS/ext4/exFAT, block-mount, disk utilities, vsftpd, Samba4,
+#       Transmission and aria2 (+ AriaNg).
+# Files under openwrt/files/ (assembled by build_in_docker.sh) are baked into the image.
 # ==============================================================================
 
 set -e
@@ -20,12 +23,17 @@ CONFIG_PACKAGE_luci=y
 CONFIG_PACKAGE_luci-ssl=y
 CONFIG_PACKAGE_luci-theme-bootstrap=y
 
-# Custom distribution branding
+# Distribution branding and links (shown in LuCI, /etc/os-release, the login banner and image names).
+# Version follows semver: MAJOR.MINOR.PATCH.
 CONFIG_IMAGEOPT=y
 CONFIG_VERSIONOPT=y
-CONFIG_VERSION_DIST="OpenWrt-Asjohn720"
-CONFIG_VERSION_NUMBER="1.3-usb-dlbox"
+CONFIG_VERSION_DIST="OpenWrt-Vynex"
+CONFIG_VERSION_NUMBER="1.3.0"
 CONFIG_VERSION_CODE="JCOW414"
+CONFIG_VERSION_HOME_URL="https://github.com/Vynex/jiofiber-jcow414-openwrt"
+CONFIG_VERSION_SUPPORT_URL="https://github.com/Vynex/jiofiber-jcow414-openwrt/issues"
+CONFIG_VERSION_BUG_URL="https://github.com/Vynex/jiofiber-jcow414-openwrt/issues"
+CONFIG_VERSION_FIRMWARE_URL="https://github.com/Vynex/jiofiber-jcow414-openwrt/releases"
 
 # --- USB storage support ---
 CONFIG_PACKAGE_kmod-usb-storage=y
@@ -48,16 +56,9 @@ CONFIG_PACKAGE_fdisk=y
 # --- FTP server ---
 CONFIG_PACKAGE_vsftpd=y
 
-# --- Samba4 (read-write from macOS Finder) ---
-# Kept as a fallback; disable its service when ksmbd is in use (both use port 445).
+# --- Samba4 (SMB file sharing, works with macOS Finder and Windows) ---
+# ksmbd was removed in 1.3.0: stopping it crashed the kernel (see docs/DEV-NOTES.md).
 CONFIG_PACKAGE_luci-app-samba4=y
-
-# --- ksmbd (in-kernel SMB server): NOT recommended, stopping it can crash the kernel (see docs/DEV-NOTES.md) ---
-# luci-app-ksmbd pulls in ksmbd-server (ksmbd.adduser/addshare/control) and kmod-fs-ksmbd.
-# ksmbd-hotplug is deliberately NOT included: it auto-shares drives read-only with guest access.
-CONFIG_PACKAGE_kmod-fs-ksmbd=y
-CONFIG_PACKAGE_ksmbd-server=y
-CONFIG_PACKAGE_luci-app-ksmbd=y
 
 # --- Download box: Transmission (BitTorrent) ---
 # Web UI at http://<router>:9091/transmission/web/ and a LuCI page (Services -> Transmission).
@@ -79,6 +80,6 @@ EOF
 make defconfig
 
 echo ""
-echo "=== Configuration generated (USB file server) ==="
+echo "=== Configuration generated (OpenWrt-Vynex) ==="
 echo "Verify with: grep -cE 'kmod-usb-storage|kmod-fs-ext4|block-mount|vsftpd|samba4' .config"
 echo "You can now run: make download -j8 && make -j\$(nproc)"

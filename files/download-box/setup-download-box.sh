@@ -1,8 +1,10 @@
 #!/bin/sh
 #
-# setup-download-box.sh: configure Transmission and aria2 (+ AriaNg) on the JCOW414
+# setup-download-box: configure Transmission and aria2 (+ AriaNg) on the JCOW414
 #
-# Usage (on the router):  sh setup-download-box.sh [/mnt/<drive>]   (default: /mnt/External_Drive)
+# Usage (on the router):  setup-download-box [/mnt/<drive>]   (default: /mnt/External_Drive)
+#                         setup-download-box --patch-jail      (only patch the init scripts; run at first boot)
+# On images before 1.3.0 copy it to the router and run: sh setup-download-box.sh [/mnt/<drive>]
 #
 # - Downloads go to <drive>/Downloads/{Transmission,aria2}
 # - Program state (torrent resume data, aria2 session) is kept on the drive in
@@ -16,11 +18,34 @@
 
 set -e
 
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+# Both services run in a procd jail that only exposes their configured download folder. Patch their
+# init scripts (once, marked "jail_rw_dirs") to also expose the folders listed in the jail_rw_dirs
+# option, so downloads can be saved anywhere on the drive. Package upgrades replace the init
+# scripts: run this script again afterwards.
+patch_jail() { # $1 = init script, $2 = line to insert after, $3 = section variable name
+  [ -f "$1" ] || return 0
+  grep -q "jail_rw_dirs" "$1" && return 0
+  grep -qF "$2" "$1" || die "can't find the jail setup in $1 (package changed?)"
+  sed -i "\|$2|a\\
+\t# jail_rw_dirs: extra folders visible inside the jail (added by setup-download-box)\\
+\tconfig_get jail_rw_dirs \"\$$3\" jail_rw_dirs\\
+\tfor d in \$jail_rw_dirs; do [ -d \"\$d\" ] \&\& procd_add_jail_mount_rw \"\$d\"; done" "$1"
+}
+patch_all_jails() {
+  patch_jail /etc/init.d/transmission 'procd_add_jail_mount_rw "$download_dir"' cfg
+  patch_jail /etc/init.d/aria2 'procd_add_jail_mount_rw "$dir" "$config_dir" "$log"' section
+}
+
+if [ "$1" = "--patch-jail" ]; then
+  patch_all_jails
+  exit 0
+fi
+
 DRIVE="${1:-/mnt/External_Drive}"
 DL="$DRIVE/Downloads"
 STATE="$DRIVE/.downloadbox"
-
-die() { echo "ERROR: $*" >&2; exit 1; }
 
 mount | grep -q " $DRIVE " || die "$DRIVE is not mounted. Plug in the drive first."
 [ -x /etc/init.d/transmission ] || die "transmission-daemon is not installed."
@@ -37,21 +62,8 @@ echo "== Folders on $DRIVE"
 mkdir -p "$DL/Transmission" "$DL/aria2" "$STATE/transmission" "$STATE/aria2"
 chmod 777 "$DL" "$DL/Transmission" "$DL/aria2" "$STATE" "$STATE/transmission" "$STATE/aria2"
 
-# Both services run in a procd jail that only exposes their configured download folder. Patch their
-# init scripts (once, marked "jail_rw_dirs") to also expose the folders listed in the jail_rw_dirs
-# option, so downloads can be saved anywhere on the drive. Package upgrades replace the init
-# scripts: run this script again afterwards.
-patch_jail() { # $1 = init script, $2 = line to insert after, $3 = section variable name
-  grep -q "jail_rw_dirs" "$1" && return 0
-  grep -qF "$2" "$1" || die "can't find the jail setup in $1 (package changed?)"
-  sed -i "\|$2|a\\
-\t# jail_rw_dirs: extra folders visible inside the jail (added by setup-download-box.sh)\\
-\tconfig_get jail_rw_dirs \"\$$3\" jail_rw_dirs\\
-\tfor d in \$jail_rw_dirs; do [ -d \"\$d\" ] \&\& procd_add_jail_mount_rw \"\$d\"; done" "$1"
-}
 echo "== Sandbox: let both services see all of $DRIVE"
-patch_jail /etc/init.d/transmission 'procd_add_jail_mount_rw "$download_dir"' cfg
-patch_jail /etc/init.d/aria2 'procd_add_jail_mount_rw "$dir" "$config_dir" "$log"' section
+patch_all_jails
 
 echo "== Transmission"
 T=transmission.@transmission[0]

@@ -1,7 +1,7 @@
-# Developer Notes: USB File Server Edition
+# Developer Notes: OpenWrt-Vynex
 
-Engineering notes from building and tuning the **USB File Server Edition** of OpenWrt for the
-Sercomm JioFiber JCOW414. They cover what was built, what was measured and what was ruled out,
+Engineering notes from building and tuning **OpenWrt-Vynex** (the USB NAS and download-box builds,
+formerly "USB File Server Edition") for the Sercomm JioFiber JCOW414. They cover what was built, what was measured and what was ruled out,
 so nobody has to repeat the same investigations. For setup instructions see
 [`files/usb-fileserver/README.md`](../files/usb-fileserver/README.md).
 
@@ -39,6 +39,17 @@ so nobody has to repeat the same investigations. For setup instructions see
   but isn't the one used for this device profile.
 - `shadow-useradd` is selected in the config but doesn't end up in the image, so users are
   created by hand (see the setup guide).
+- **Branding (1.3.0+):** `CONFIG_VERSION_DIST="OpenWrt-Vynex"` and `CONFIG_VERSION_NUMBER` (semver)
+  set the name shown in LuCI, the login banner, `/etc/os-release` and the image file names
+  (`openwrt-vynex-<version>-…`). The home, support, bug and firmware URLs point to this repo.
+  Releases up to `v1.2-usb-ksmbd` were built with upstream's `OpenWrt-Asjohn720` name.
+- **Image overlay (1.3.0+):** OpenWrt copies a `files/` directory in the build tree over the root
+  filesystem of the image. `build_in_docker.sh` assembles it from `openwrt/files/` (first-boot defaults
+  in `etc/uci-defaults/99-openwrt-vynex`, the `usb-automount` boot service, and a `distfeeds.list` that
+  disables the official package feeds) plus the hot-plug script, `vsftpd.conf` and
+  `setup-download-box` from `files/`, so each script has a single source.
+- **Why the package feeds are off:** the image's kernel is custom, so kernel modules from the official
+  snapshot feeds won't load, and `apk upgrade` could replace system packages with incompatible ones.
 
 ## Upgrading from an existing OpenWrt install
 
@@ -134,6 +145,8 @@ algorithm depends on the server: macOS chose **AES-128-GMAC** with Samba4 and **
 
 ## ksmbd vs Samba4
 
+> ksmbd was **removed in 1.3.0** (see the next section). This comparison is kept for reference.
+
 `v1.2-usb-ksmbd` ships both servers. To compare them fairly, the same 500 MB read and write were run
 against each server from the same Mac. Total router CPU time came from `/proc/stat` deltas over each
 transfer, which counts all kernel threads (ksmbd spreads its work over many `kworker` threads, so
@@ -185,7 +198,8 @@ kernel: CPU: 2 UID: 0 PID: 9941 Comm: modprobe Tainted: G           O        6.1
 - **Collateral damage:** a file written seconds before the crash (the hot-plug script) was 0 bytes
   after the power cycle, because it hadn't been flushed to flash yet.
 
-**Fix:** use Samba4. To switch without triggering the crash, don't stop ksmbd; disable it and reboot:
+**Fix:** ksmbd was removed from the image in 1.3.0. On v1.2, use Samba4. To switch without
+triggering the crash, don't stop ksmbd; disable it and reboot:
 
 ```sh
 /etc/init.d/ksmbd disable && /etc/init.d/samba4 enable && sync && reboot
@@ -235,7 +249,7 @@ show whether the limit is the Wi-Fi/main-router path or the JCOW414's own Ethern
 
 ## Download box notes
 
-`v1.3-usb-dlbox` adds Transmission 4.1.3 and aria2 1.37.0 + AriaNg 1.3.15. Setup:
+OpenWrt-Vynex `1.3.0` adds Transmission 4.1.3 and aria2 1.37.0 + AriaNg 1.3.15. Setup:
 [files/download-box](../files/download-box/README.md). Things that weren't obvious:
 
 - **aria2 needs `ca_certificate` set via its own UCI option.** aria2 isn't built with the CA bundle
@@ -257,8 +271,9 @@ show whether the limit is the Wi-Fi/main-router path or the JCOW414's own Ethern
   fails because the path doesn't exist inside the jail. The setup script patches both init scripts to
   also mount the folders in a new `jail_rw_dirs` option (set to the drive). Package upgrades overwrite
   the init scripts, so re-run the setup script after upgrading.
-- **Boot-time device events are too early** for the hot-plug script (it never ran at boot), so
-  `/etc/rc.local` re-runs its "add" step for each USB partition once boot has finished.
+- **Boot-time device events are too early** for the hot-plug script (it never ran at boot), so its
+  "add" step is re-run for each USB partition once boot has finished: by the `usb-automount` service
+  (`START=99`) in 1.3.0, or a line in `/etc/rc.local` on older images.
 - **NTFS permissions:** `ntfs3` doesn't store Linux permissions, and the default mount let only root
   write inside existing folders. Mounting with `umask=000` lets the download programs (which run as
   their own users) and SMB/FTP users all read and write.
@@ -288,9 +303,8 @@ show whether the limit is the Wi-Fi/main-router path or the JCOW414's own Ethern
   client interface by hand, so the problem is likely in how the Wi-Fi scripts create the
   interface. Not diagnosed further.
 - **No `useradd`:** see the setup guide for creating users by hand.
-- **ksmbd can crash the router** when it stops or restarts, including on DHCP renewals
-  ([details](#ksmbd-crashes-the-router-when-it-stops)). Use Samba4.
-- **ksmbd + macOS:** `Invalid lock range requested` kernel messages (see [ksmbd vs Samba4](#ksmbd-vs-samba4)).
+- **v1.2 only, ksmbd can crash the router** when it stops or restarts, including on DHCP renewals
+  ([details](#ksmbd-crashes-the-router-when-it-stops)). Removed in 1.3.0.
 - **AppleDouble files:** macOS can't delete `._*` files over SMB; remove leftovers on the router.
 - **Missing tools on the image:** no `devmem`, `lsusb`, `smbstatus` or `diff`. Use sysfs, xHCI
   debugfs and `testparm` instead.

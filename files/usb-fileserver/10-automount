@@ -3,27 +3,25 @@
 # /etc/hotplug.d/block/10-automount
 #
 # Auto-mount USB drive partitions at /mnt/<LABEL> (or /mnt/<sdXN> without a label)
-# and share them over SMB. Shares are created for whichever SMB server is enabled:
-# Samba4 (recommended; preferred if both are enabled) or ksmbd. ksmbd can crash the
-# router when it restarts (see docs/DEV-NOTES.md). On unplug, the drive is unmounted and
-# its share removed.
+# and share them over SMB with Samba4 (if its service is enabled). On unplug, the drive
+# is unmounted and its share removed.
 #
 # Download box: Transmission and aria2 are started when the drive holding their
 # download folder appears, and stopped before it is unmounted, so they never write
 # into the router's small flash. Keep both services disabled at boot
 # (/etc/init.d/<service> disable) and set option enabled '1' in their UCI config.
 #
-# Install: copy to /etc/hotplug.d/block/10-automount, chmod 755, and add the path to
-# /etc/sysupgrade.conf so configuration backups include it.
+# Part of the OpenWrt-Vynex image (1.3.0+). For older images: copy to
+# /etc/hotplug.d/block/10-automount, chmod 755, and add the path to /etc/sysupgrade.conf.
+# Boot-time device events happen too early for this script; /etc/init.d/usb-automount
+# re-runs its "add" step for each USB partition at the end of boot.
 
 MOUNT_BASE="/mnt"
 STATE_DIR="/var/run/automount"   # remembers device -> share name for removal
 
-# Pick the SMB server whose service is enabled (Samba4 first)
+# Share over SMB only if Samba4 is installed and enabled
 if [ -x /etc/init.d/samba4 ] && /etc/init.d/samba4 enabled; then
   SMB_CFG="samba4"; SMB_TYPE="sambashare"
-elif [ -x /etc/init.d/ksmbd ] && /etc/init.d/ksmbd enabled; then
-  SMB_CFG="ksmbd";  SMB_TYPE="share"
 else
   SMB_CFG=""
 fi
@@ -43,7 +41,6 @@ add_share() { # $1 = share name, $2 = path
   uci set "$SMB_CFG.$SEC.guest_ok=no"
   uci set "$SMB_CFG.$SEC.create_mask=0666"
   uci set "$SMB_CFG.$SEC.dir_mask=0777"
-  [ "$SMB_CFG" = "ksmbd" ] && uci set "$SMB_CFG.$SEC.browseable=yes"
   uci commit "$SMB_CFG"
   /etc/init.d/"$SMB_CFG" restart
 }

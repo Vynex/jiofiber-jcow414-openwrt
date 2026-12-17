@@ -1,0 +1,35 @@
+#!/bin/sh
+# OpenWrt-Vynex first-boot defaults. Runs once on the first boot after flashing, then is deleted.
+
+# Samba: refuse unknown users instead of mapping them to guest, plus zero-copy tuning
+# (sendfile/receivefile only apply to unsigned connections, so they're harmless for Macs).
+T=/etc/samba/smb.conf.template
+if [ -f "$T" ]; then
+	sed -i 's/^\(\s*map to guest =\).*/\1 Never/' "$T"
+	grep -qE "^[[:space:]]*use sendfile = yes" "$T" || sed -i "/^\s*socket options = /a\\
+\\
+\t## OpenWrt-Vynex tuning\\
+\tuse sendfile = yes\\
+\tmin receivefile size = 16384" "$T"
+fi
+
+# Download box: off until configured with `setup-download-box`, recommended defaults
+# (uTP throttles itself on this CPU; pre-allocation blocks the web UI on large torrents;
+# aria2 needs the CA bundle for HTTPS) and the jail patch for saving anywhere on the drive.
+if [ -x /etc/init.d/transmission ]; then
+	/etc/init.d/transmission disable
+	uci -q set transmission.@transmission[0].utp_enabled='false'
+	uci -q set transmission.@transmission[0].preallocation='0'
+	uci commit transmission
+fi
+if [ -x /etc/init.d/aria2 ]; then
+	/etc/init.d/aria2 disable
+	uci -q set aria2.main.ca_certificate='/etc/ssl/certs/ca-certificates.crt'
+	uci commit aria2
+fi
+[ -x /usr/sbin/setup-download-box ] && /usr/sbin/setup-download-box --patch-jail
+
+# Re-run the USB auto-mount script at the end of every boot
+/etc/init.d/usb-automount enable
+
+exit 0

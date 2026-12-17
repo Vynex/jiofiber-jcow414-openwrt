@@ -1,4 +1,4 @@
-# JioFiber JCOW414 OpenWrt: USB File Server Edition
+# OpenWrt-Vynex for the JioFiber JCOW414
 
 [![Release](https://img.shields.io/github/v/release/Vynex/jiofiber-jcow414-openwrt?include_prereleases&label=Release)](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases)
 [![Upstream](https://img.shields.io/badge/Fork%20of-Asjohn720%2Fjiofiber--jcow414--openwrt-6e5494.svg)](https://github.com/Asjohn720/jiofiber-jcow414-openwrt)
@@ -6,17 +6,21 @@
 [![Kernel](https://img.shields.io/badge/Kernel-6.18.64-green.svg)](https://kernel.org)
 [![Arch](https://img.shields.io/badge/Arch-mipsel__24kc-orange.svg)](#-hardware-specifications)
 [![USB](https://img.shields.io/badge/USB-2.0%20NAS%20(SMB%20%2B%20FTP)-informational.svg)](files/usb-fileserver/README.md)
+[![Downloads](https://img.shields.io/badge/Download%20box-Transmission%20%2B%20aria2-informational.svg)](files/download-box/README.md)
 [![OpenWrt Wiki](https://img.shields.io/badge/OpenWrt%20Wiki-Sercomm%20JCOW414-006699.svg)](https://openwrt.org/toh/sercomm/jcow414)
 
-A fork of **[Asjohn720/jiofiber-jcow414-openwrt](https://github.com/Asjohn720/jiofiber-jcow414-openwrt)**,
-the community OpenWrt port for the **Sercomm JioFiber JCOW414 / JCO4032** router. This fork turns
-the router into a small **USB NAS and download box**: prebuilt images with USB storage, NTFS/ext4/exFAT
-support, an SMB server (Samba4) and FTP, Transmission and aria2 with web UIs, plus a hot-plug script that
-mounts and shares drives automatically.
+**OpenWrt-Vynex** turns the **Sercomm JioFiber JCOW414 / JCO4032** router into a small **USB NAS and
+download box**: ready-to-flash images with USB storage, NTFS/ext4/exFAT support, SMB (Samba4) and FTP,
+Transmission and aria2 with web UIs, and drives that mount, share and start downloading automatically.
+Maintained by **[@Vynex](https://github.com/Vynex)**.
 
-> All credit for the device port (device tree, flash layout, root-access tools, `.trx` packaging)
-> goes to **Anand ([@Asjohn720](https://github.com/Asjohn720))** and the contributors listed under
-> [Credits](#-credits). This fork adds the file-server build, its documentation and the findings below.
+> [!NOTE]
+> **Built on the work of Anand ([@Asjohn720](https://github.com/Asjohn720)).** OpenWrt-Vynex is a fork of
+> **[Asjohn720/jiofiber-jcow414-openwrt](https://github.com/Asjohn720/jiofiber-jcow414-openwrt)**, the
+> community OpenWrt port for this router. All credit for the device port itself (device tree, flash
+> layout, root-access tools, `.trx` packaging and the flashing guide) goes to him and the contributors
+> listed under [Credits](#-credits). This fork adds the NAS and download-box builds, their documentation
+> and the findings below.
 
 ![OpenWrt LuCI Dashboard on Sercomm JCOW414](docs/screenshots/Openwrt_dashboard.png)
 
@@ -26,10 +30,10 @@ mounts and shares drives automatically.
 
 | | Change | Details |
 | :--- | :--- | :--- |
-| 📦 | **USB File Server image** | USB mass storage + UAS, `ntfs3` / ext4 / exFAT, `block-mount`, `e2fsprogs`, `blkid`, `lsblk`, `fdisk`, **vsftpd**, **Samba4 + LuCI** |
+| 📦 | **USB NAS image** | USB mass storage + UAS, `ntfs3` / ext4 / exFAT, `block-mount`, `e2fsprogs`, `blkid`, `lsblk`, `fdisk`, **vsftpd**, **Samba4 + LuCI** |
+| 🧩 | **Ready after flashing** *(1.3.0)* | Auto-mount/share, Samba defaults (no guest access), the download-box command and fixes are built into the image. Remote package feeds are off, because official kernel modules don't match this kernel. |
 | 🔌 | **Hot-plug auto-mount & auto-share** | Plug in a drive → mounted at `/mnt/<LABEL>` and shared over SMB. Unplug → unmounted and unshared. [Script](files/usb-fileserver/10-automount) |
-| ⬇️ | **Download box** *(v1.3)* | **Transmission** and **aria2 + AriaNg** with web UIs (LAN only, password-protected). Downloads go straight to the USB drive and both programs start and stop with it. [Guide](files/download-box/README.md) |
-| ⚠️ | **ksmbd (in-kernel SMB server)** *(v1.2)* | Included, but **not recommended**: stopping or restarting it can crash the router, including on DHCP renewals. Use Samba4. [Details](docs/DEV-NOTES.md#ksmbd-crashes-the-router-when-it-stops) |
+| ⬇️ | **Download box** *(1.3.0)* | **Transmission** and **aria2 + AriaNg** with web UIs (LAN only, password-protected). Downloads go straight to the USB drive (any folder), and both programs start and stop with it. ~8–9 MB/s for torrents. [Guide](files/download-box/README.md) |
 | 🍎 | **macOS-friendly Docker build** | [`build_in_docker.sh`](build_in_docker.sh) builds on Apple Silicon/Intel Macs (case-sensitive volume, incremental rebuilds) |
 | 🔍 | **USB 3.0 investigation** | The JCOW414's USB ports are **USB 2.0 only**: no SuperSpeed contacts on the connectors. [Details](docs/DEV-NOTES.md#usb-30-investigation-hardware-is-usb-20-only) |
 | 📊 | **Measured file-server performance** | Real read/write numbers, CPU analysis and tuning notes. [Details](docs/DEV-NOTES.md#file-server-performance) |
@@ -41,13 +45,14 @@ mounts and shares drives automatically.
 
 Prebuilt images are on the **[Releases page](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases)**.
 
-| Release | SMB server | Status |
+| Release | Contents | Status |
 | :--- | :--- | :--- |
-| `v1.3-usb-dlbox` | Samba4 + download box | 🚧 In testing |
-| [`v1.2-usb-ksmbd`](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases/tag/v1.2-usb-ksmbd) | Samba4 (ksmbd **not recommended**) | ⚠️ Use Samba4: [ksmbd can crash the router](docs/DEV-NOTES.md#ksmbd-crashes-the-router-when-it-stops) |
-| [`v1.1-usb`](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases/tag/v1.1-usb) | Samba4 | ✅ Running on real hardware |
+| [`v1.3.0`](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases/tag/v1.3.0) *(latest)* | NAS (Samba4, FTP) + download box, preconfigured | ✅ Recommended |
+| [`v1.2-usb-ksmbd`](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases/tag/v1.2-usb-ksmbd) | NAS with Samba4 and ksmbd | ⚠️ Superseded: [ksmbd can crash the router](docs/DEV-NOTES.md#ksmbd-crashes-the-router-when-it-stops) |
+| [`v1.1-usb`](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases/tag/v1.1-usb) | NAS with Samba4 | Superseded |
 
-Each release includes the factory `.trx` image (flashed with `mtd`), its SHA-256 checksum and the package manifest.
+Releases from 1.3.0 on follow [semantic versioning](https://semver.org) and are branded **OpenWrt-Vynex**
+(older ones carried the upstream `OpenWrt-Asjohn720` name). Each release includes the factory `.trx` image (flashed with `mtd`), its SHA-256 checksum and the package manifest.
 
 > [!NOTE]
 > The base OpenWrt images without file-server packages are available from the
@@ -74,10 +79,13 @@ reboot                                     # config resets; restore the backup i
 Follow the full guide below (root access → flash → switch boot bank). It works the same with this
 fork's images; just use the `.trx` from this fork's releases in Step 2.
 
-### Then set up the file server
+### Then set up the NAS and download box
 
-See **[files/usb-fileserver/README.md](files/usb-fileserver/README.md)** for the hot-plug script, user
-creation, FTP and SMB configuration.
+From 1.3.0 the hot-plug script, Samba defaults and download-box tools are already in the image.
+What's left is your user account and passwords:
+
+- **File server:** create a user and set its FTP/SMB passwords: [files/usb-fileserver/README.md](files/usb-fileserver/README.md#2-create-a-file-sharing-user)
+- **Download box:** run `setup-download-box` on the router: [files/download-box/README.md](files/download-box/README.md)
 
 ---
 
@@ -89,10 +97,10 @@ Measured with a 3.5" SATA HDD (NTFS) in a separately powered USB enclosure, Giga
 | :--- | :--- | :--- |
 | Raw USB 2.0 (on the router) | ~42 MB/s | – |
 | Samba4 over SMB 3.1.1 | ~21–26 MB/s | ~14–17 MB/s |
-| ksmbd over SMB 3.1.1 | ~21–23 MB/s | ~14–23 MB/s |
+| Torrents (Transmission) | ~8–9 MB/s | – |
 
-Samba4 and ksmbd perform about the same with a Mac, but ksmbd can crash the router when it restarts,
-so **use Samba4**. In this setup the Wi-Fi network path, not the router, set the read limit. [Details](files/usb-fileserver/README.md#performance-notes)
+In this setup the Wi-Fi network path, not the router, set the SMB read limit. For torrents the limit is
+Transmission's single main CPU thread. [Details](files/usb-fileserver/README.md#performance-notes)
 
 - **USB 2.0 is the hard ceiling** (~40 MB/s). Realistic SMB targets are ~30–35 MB/s read and ~25–30 MB/s write.
 - **Check your cable:** a damaged Ethernet cable silently fell back to 100 Mbps and capped transfers at
@@ -374,7 +382,8 @@ bash build_in_docker.sh
 ```
 
 The script clones the OpenWrt `airoha` branch into a Docker named volume, applies
-[`openwrt/setup_config_usb.sh`](openwrt/setup_config_usb.sh), builds, and copies the images to `output/`.
+[`openwrt/setup_config_usb.sh`](openwrt/setup_config_usb.sh), assembles the files baked into the image
+(`openwrt/files/` plus the scripts in `files/`), builds, and copies the images to `output/`.
 The first build takes several hours under emulation. Later builds reuse the volume and only rebuild
 what changed. See [Build environment](docs/DEV-NOTES.md#build-environment).
 
@@ -391,11 +400,15 @@ what changed. See [Build environment](docs/DEV-NOTES.md#build-environment).
    cd openwrt-jcow414
    ./scripts/feeds update -a && ./scripts/feeds install -a
    ```
-3. **Apply a build configuration**: the file-server build, or upstream's base build:
+3. **Apply a build configuration**: OpenWrt-Vynex, or upstream's base build:
    ```bash
-   bash /path/to/openwrt/setup_config_usb.sh   # USB File Server Edition (this fork)
+   bash /path/to/openwrt/setup_config_usb.sh   # OpenWrt-Vynex (this fork)
    # bash /path/to/openwrt/setup_config.sh     # base image (upstream)
    ```
+   For OpenWrt-Vynex, also copy the image overlay into the build tree, as `build_in_docker.sh` does:
+   `openwrt/files/` → `files/`, plus `files/usb-fileserver/10-automount` → `files/etc/hotplug.d/block/`,
+   `files/usb-fileserver/vsftpd.conf` → `files/etc/`, and `files/download-box/setup-download-box.sh` →
+   `files/usr/sbin/setup-download-box`.
 4. **Build:**
    ```bash
    make download -j8
@@ -429,8 +442,9 @@ The flashable image is generated at `bin/targets/econet/en7528/openwrt-*-jiofibe
 - [x] LuCI web interface, persistent UBIFS overlay, dual-bank rollback
 - [x] **USB storage**: NTFS (`ntfs3`), ext4, exFAT, FAT32; hot-plug mount and share *(this fork)*
 - [x] **SMB (Samba4) and FTP (vsftpd)** file sharing with authenticated users *(this fork)*
-- [x] **Download box**: Transmission + aria2/AriaNg web UIs, saving to the USB drive *(this fork, v1.3)*
-- [ ] **ksmbd** in-kernel SMB server: included in v1.2 but can crash the router on restart; use Samba4
+- [x] **Download box**: Transmission + aria2/AriaNg web UIs, saving to the USB drive *(this fork, 1.3.0)*
+- [x] **Preconfigured image**: auto-mount/share, Samba defaults and download-box tools built in *(this fork, 1.3.0)*
+- [ ] **ksmbd** in-kernel SMB server: removed in 1.3.0 because stopping it crashes the kernel ([details](docs/DEV-NOTES.md#ksmbd-crashes-the-router-when-it-stops))
 - [ ] USB 3.0 SuperSpeed: **not possible on this board** (USB 2.0 connectors only)
 - [ ] Wi-Fi client / repeater mode ([known issue](docs/DEV-NOTES.md#known-issues))
 - [ ] GPON optical uplink (driver not in upstream kernel)
@@ -458,8 +472,9 @@ jiofiber-jcow414-openwrt/
 ├── openwrt/
 │   ├── Build/                         # Upstream prebuilt base images
 │   ├── en7528-sercomm-jcow414.dts     # Device tree source (upstream)
+│   ├── files/                         # Files baked into the OpenWrt-Vynex image (this fork)
 │   ├── setup_config.sh                # Base build config (upstream)
-│   └── setup_config_usb.sh            # USB File Server build config (this fork)
+│   └── setup_config_usb.sh            # OpenWrt-Vynex build config (this fork)
 ├── tools/
 │   ├── jiofiber_backup_patcher.py     # Root-unlock patcher for all firmware versions (this fork)
 │   ├── JioFiber_Universal_Root_Unlocker_For_Windows.bat   # Original R2.15 unlocker (upstream)
@@ -479,7 +494,7 @@ jiofiber-jcow414-openwrt/
 * **itsyourap / JFC-Group ([JF-Customisation](https://github.com/JFC-Group/JF-Customisation))**: per-device key derivation research (`keyguesser.py`) for firmware >= R2.39.
 * **Sirherobrine23 ([openwrt `airoha` branch](https://github.com/Sirherobrine23/openwrt))** and the **EcoNet / Airoha Linux developers**: the EN75xx platform support this builds on.
 * **The OpenWrt Project**.
-* **[@Vynex](https://github.com/Vynex)**: USB File Server Edition (this fork).
+* **[@Vynex](https://github.com/Vynex)**: maintainer of OpenWrt-Vynex (this fork): NAS and download-box builds, docs and findings.
 
 ---
 

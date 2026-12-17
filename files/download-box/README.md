@@ -12,23 +12,28 @@ web UI, reachable from your local network only.
 | Downloads go to | `<drive>/Downloads/Transmission` | `<drive>/Downloads/aria2` |
 | LuCI page | Services → Transmission | Services → Aria2 |
 
-Requires the `v1.3-usb-dlbox` firmware (or the packages `transmission-daemon transmission-web
-luci-app-transmission aria2 ariang luci-app-aria2` installed on an earlier release) and the
-[USB file-server setup](../usb-fileserver/README.md), in particular its `10-automount` hot-plug script.
+Included in **OpenWrt-Vynex 1.3.0** and later, along with everything it depends on: the hot-plug
+script that starts and stops it with the drive, recommended defaults and the `setup-download-box`
+command. (On older images, install the packages `transmission-daemon transmission-web
+luci-app-transmission aria2 ariang luci-app-aria2` and follow the
+[file-server guide](../usb-fileserver/README.md#1-hot-plug-auto-mount-and-auto-share) to install the
+hot-plug script.)
 
 ---
 
 ## Setup
 
 1. **Plug in the drive** and check it is mounted (e.g. `/mnt/External_Drive`).
-2. **Install the latest hot-plug script** from [`files/usb-fileserver`](../usb-fileserver/README.md#1-hot-plug-auto-mount-and-auto-share),
-   including the `/etc/rc.local` line. It starts and stops the download programs with the drive.
-3. **Copy and run the setup script**, in a terminal so it can ask for the passwords:
+2. **Run the setup command** in a terminal, so it can ask for the passwords:
 
    ```sh
-   # on your computer
+   ssh -t root@<router-ip> setup-download-box /mnt/External_Drive
+   ```
+
+   On images before 1.3.0, copy the script over first and run it with `sh`:
+
+   ```sh
    scp -O files/download-box/setup-download-box.sh root@<router-ip>:/root/
-   # then, still on your computer
    ssh -t root@<router-ip> sh /root/setup-download-box.sh /mnt/External_Drive
    ```
 
@@ -71,11 +76,11 @@ each browser needs this once.
 - **Saving elsewhere on the drive:** you can pick any folder on the drive (e.g. `Media/Movies`) when adding
   a download. Both programs run in a sandbox that normally only sees their default download folder; the
   setup script patches their start-up scripts to also expose the whole drive (option `jail_rw_dirs`).
-  **After a package upgrade, run the setup script again**, because upgrades replace those start-up scripts.
+  **After a package upgrade, run `setup-download-box` again**, because upgrades replace those start-up scripts.
 - **Only one copy of each download:** don't add the same torrent to both programs.
 - **Files over SMB:** you can open, move, rename and delete downloaded files from your computer.
 - **Unplugging the drive** stops both programs first. Plug it back in and they continue where they left off.
-- **Change passwords:** run the setup script again, or use the LuCI pages.
+- **Change passwords:** run `setup-download-box` again, or use the LuCI pages.
 - **Disable the download box:**
   `uci set transmission.@transmission[0].enabled=0; uci set aria2.main.enabled=0; uci commit;
   /etc/init.d/transmission stop; /etc/init.d/aria2 stop`
@@ -84,8 +89,8 @@ each browser needs this once.
 
 | Problem | Fix |
 | :--- | :--- |
-| aria2: `SSL/TLS handshake failure: unable to get local issuer certificate` | Run the setup script again. It sets `aria2.main.ca_certificate`, which aria2 needs for HTTPS. |
-| Torrent fails with an error after choosing another folder | That folder isn't visible to the sandbox. Run the setup script again (it re-applies `jail_rw_dirs`), then select the torrent and click **Resume**. |
+| aria2: `SSL/TLS handshake failure: unable to get local issuer certificate` | Run `setup-download-box` again. It sets `aria2.main.ca_certificate`, which aria2 needs for HTTPS. |
+| Torrent fails with an error after choosing another folder | That folder isn't visible to the sandbox. Run `setup-download-box` again (it re-applies `jail_rw_dirs`), then select the torrent and click **Resume**. |
 | A web UI doesn't load | Is the drive plugged in? Both programs only run while it is. Check with `logread -e automount`. |
 | AriaNg shows "Disconnected" | Check the RPC address and secret under AriaNg Settings. |
-| Transmission keeps asking for a password | The username is `admin`. Reset the password by running the setup script again. |
+| Transmission keeps asking for a password | The username is `admin`. Reset the password by running `setup-download-box` again. |

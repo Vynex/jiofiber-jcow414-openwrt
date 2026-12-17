@@ -1,0 +1,13 @@
+#!/bin/sh /etc/rc.common
+# OpenWrt-Vynex: USB drive device events at boot happen before the system is ready for the
+# auto-mount hot-plug script, so re-run its "add" step for each USB partition at the end of boot.
+# This mounts (or keeps) the drive, creates its SMB share and starts the download box services.
+
+START=99
+
+start() {
+	for p in /sys/class/block/sd*[0-9]; do
+		[ -e "$p" ] && ACTION=add DEVNAME="${p##*/}" /bin/sh /etc/hotplug.d/block/10-automount
+	done
+	return 0
+}

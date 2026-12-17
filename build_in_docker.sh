@@ -85,14 +85,26 @@ echo ">>> Installing JCOW414 device tree..."
 cp /repo/openwrt/en7528-sercomm-jcow414.dts target/linux/econet/dts/
 
 # Run the USB file-server config
-echo ">>> Applying build configuration (USB file server)..."
+echo ">>> Applying build configuration (OpenWrt-Vynex)..."
 cp /repo/openwrt/setup_config_usb.sh .
 bash setup_config_usb.sh
+
+# Assemble the files baked into the image (OpenWrt copies ./files over the root filesystem):
+# static overlay from openwrt/files, plus scripts kept in one place under files/.
+echo ">>> Assembling image overlay (files/)..."
+rm -rf files
+cp -a /repo/openwrt/files files
+mkdir -p files/etc/hotplug.d/block files/usr/sbin
+install -m 0755 /repo/files/usb-fileserver/10-automount files/etc/hotplug.d/block/10-automount
+install -m 0644 /repo/files/usb-fileserver/vsftpd.conf files/etc/vsftpd.conf
+install -m 0755 /repo/files/download-box/setup-download-box.sh files/usr/sbin/setup-download-box
+find files -type f | sort
 
 # Verify key packages are enabled
 echo ""
 echo ">>> Config verification:"
 grep -E "CONFIG_PACKAGE_(kmod-usb-storage|kmod-fs-ext4|block-mount|vsftpd|luci-app-samba4|kmod-fs-ksmbd|ksmbd-server|luci-app-ksmbd|transmission-daemon|transmission-web|luci-app-transmission|aria2|ariang|luci-app-aria2)=" .config || true
+grep -E "^CONFIG_VERSION_(DIST|NUMBER)=" .config
 echo ""
 
 # Download sources
@@ -102,16 +114,16 @@ make download -j8 V=s 2>&1 | tail -5
 # Build (use all cores)
 NPROC=$(nproc)
 echo ">>> Building with $NPROC cores... (this takes 1-3 hours)"
-make -j"$NPROC" V=s 2>&1 | tail -20
+make -j"$NPROC" V=s 2>&1 | tee /build/make.log | tail -20
 
 # Parallel builds occasionally hit a race; one more parallel attempt usually gets past it.
 if [ ${PIPESTATUS[0]} -ne 0 ]; then
   echo ">>> Parallel build failed — retrying in parallel once..."
-  make -j"$NPROC" V=s 2>&1 | tail -20
+  make -j"$NPROC" V=s 2>&1 | tee /build/make.log | tail -20
   # Still failing: retry with -j1 for a clear error
   if [ ${PIPESTATUS[0]} -ne 0 ]; then
     echo ">>> Parallel build failed again — retrying single-threaded for diagnostics..."
-    make -j1 V=s 2>&1 | tail -50
+    make -j1 V=s 2>&1 | tee /build/make.log | tail -50
   fi
 fi
 
