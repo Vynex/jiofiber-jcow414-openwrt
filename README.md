@@ -10,8 +10,9 @@
 
 A fork of **[Asjohn720/jiofiber-jcow414-openwrt](https://github.com/Asjohn720/jiofiber-jcow414-openwrt)**,
 the community OpenWrt port for the **Sercomm JioFiber JCOW414 / JCO4032** router. This fork turns
-the router into a small **USB NAS**: prebuilt images with USB storage, NTFS/ext4/exFAT support, an
-SMB server (Samba4 or ksmbd) and FTP included, plus a hot-plug script that mounts and shares drives automatically.
+the router into a small **USB NAS and download box**: prebuilt images with USB storage, NTFS/ext4/exFAT
+support, an SMB server (Samba4) and FTP, Transmission and aria2 with web UIs, plus a hot-plug script that
+mounts and shares drives automatically.
 
 > All credit for the device port (device tree, flash layout, root-access tools, `.trx` packaging)
 > goes to **Anand ([@Asjohn720](https://github.com/Asjohn720))** and the contributors listed under
@@ -26,8 +27,9 @@ SMB server (Samba4 or ksmbd) and FTP included, plus a hot-plug script that mount
 | | Change | Details |
 | :--- | :--- | :--- |
 | 📦 | **USB File Server image** | USB mass storage + UAS, `ntfs3` / ext4 / exFAT, `block-mount`, `e2fsprogs`, `blkid`, `lsblk`, `fdisk`, **vsftpd**, **Samba4 + LuCI** |
-| 🔌 | **Hot-plug auto-mount & auto-share** | Plug in a drive → mounted at `/mnt/<LABEL>` and shared over SMB (ksmbd or Samba, whichever is enabled). Unplug → unmounted and unshared. [Script](files/usb-fileserver/10-automount) |
-| ⚡ | **ksmbd (in-kernel SMB server)** *(v1.2)* | A switchable alternative to Samba4. Both are in the image. [Comparison](files/usb-fileserver/README.md#performance-notes) |
+| 🔌 | **Hot-plug auto-mount & auto-share** | Plug in a drive → mounted at `/mnt/<LABEL>` and shared over SMB. Unplug → unmounted and unshared. [Script](files/usb-fileserver/10-automount) |
+| ⬇️ | **Download box** *(v1.3)* | **Transmission** and **aria2 + AriaNg** with web UIs (LAN only, password-protected). Downloads go straight to the USB drive and both programs start and stop with it. [Guide](files/download-box/README.md) |
+| ⚠️ | **ksmbd (in-kernel SMB server)** *(v1.2)* | Included, but **not recommended**: stopping or restarting it can crash the router, including on DHCP renewals. Use Samba4. [Details](docs/DEV-NOTES.md#ksmbd-crashes-the-router-when-it-stops) |
 | 🍎 | **macOS-friendly Docker build** | [`build_in_docker.sh`](build_in_docker.sh) builds on Apple Silicon/Intel Macs (case-sensitive volume, incremental rebuilds) |
 | 🔍 | **USB 3.0 investigation** | The JCOW414's USB ports are **USB 2.0 only**: no SuperSpeed contacts on the connectors. [Details](docs/DEV-NOTES.md#usb-30-investigation-hardware-is-usb-20-only) |
 | 📊 | **Measured file-server performance** | Real read/write numbers, CPU analysis and tuning notes. [Details](docs/DEV-NOTES.md#file-server-performance) |
@@ -41,7 +43,8 @@ Prebuilt images are on the **[Releases page](https://github.com/Vynex/jiofiber-j
 
 | Release | SMB server | Status |
 | :--- | :--- | :--- |
-| [`v1.2-usb-ksmbd`](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases/tag/v1.2-usb-ksmbd) *(latest)* | ksmbd or Samba4 (switchable) | ✅ Running on real hardware |
+| `v1.3-usb-dlbox` | Samba4 + download box | 🚧 In testing |
+| [`v1.2-usb-ksmbd`](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases/tag/v1.2-usb-ksmbd) | Samba4 (ksmbd **not recommended**) | ⚠️ Use Samba4: [ksmbd can crash the router](docs/DEV-NOTES.md#ksmbd-crashes-the-router-when-it-stops) |
 | [`v1.1-usb`](https://github.com/Vynex/jiofiber-jcow414-openwrt/releases/tag/v1.1-usb) | Samba4 | ✅ Running on real hardware |
 
 Each release includes the factory `.trx` image (flashed with `mtd`), its SHA-256 checksum and the package manifest.
@@ -80,7 +83,7 @@ creation, FTP and SMB configuration.
 
 ## 📊 Performance at a glance
 
-Measured with a 2.5" USB HDD (NTFS) on Gigabit Ethernet, macOS client on Wi-Fi:
+Measured with a 3.5" SATA HDD (NTFS) in a separately powered USB enclosure, Gigabit Ethernet, macOS client on Wi-Fi:
 
 | | Read | Write |
 | :--- | :--- | :--- |
@@ -88,8 +91,8 @@ Measured with a 2.5" USB HDD (NTFS) on Gigabit Ethernet, macOS client on Wi-Fi:
 | Samba4 over SMB 3.1.1 | ~21–26 MB/s | ~14–17 MB/s |
 | ksmbd over SMB 3.1.1 | ~21–23 MB/s | ~14–23 MB/s |
 
-Samba4 and ksmbd perform about the same with a Mac (ksmbd used ~13% less router CPU per MB on
-writes). In this setup the Wi-Fi network path, not the router, set the read limit. [Details](files/usb-fileserver/README.md#performance-notes)
+Samba4 and ksmbd perform about the same with a Mac, but ksmbd can crash the router when it restarts,
+so **use Samba4**. In this setup the Wi-Fi network path, not the router, set the read limit. [Details](files/usb-fileserver/README.md#performance-notes)
 
 - **USB 2.0 is the hard ceiling** (~40 MB/s). Realistic SMB targets are ~30–35 MB/s read and ~25–30 MB/s write.
 - **Check your cable:** a damaged Ethernet cable silently fell back to 100 Mbps and capped transfers at
@@ -426,7 +429,8 @@ The flashable image is generated at `bin/targets/econet/en7528/openwrt-*-jiofibe
 - [x] LuCI web interface, persistent UBIFS overlay, dual-bank rollback
 - [x] **USB storage**: NTFS (`ntfs3`), ext4, exFAT, FAT32; hot-plug mount and share *(this fork)*
 - [x] **SMB (Samba4) and FTP (vsftpd)** file sharing with authenticated users *(this fork)*
-- [x] **ksmbd** in-kernel SMB server as a switchable alternative to Samba4 *(this fork, v1.2)*
+- [x] **Download box**: Transmission + aria2/AriaNg web UIs, saving to the USB drive *(this fork, v1.3)*
+- [ ] **ksmbd** in-kernel SMB server: included in v1.2 but can crash the router on restart; use Samba4
 - [ ] USB 3.0 SuperSpeed: **not possible on this board** (USB 2.0 connectors only)
 - [ ] Wi-Fi client / repeater mode ([known issue](docs/DEV-NOTES.md#known-issues))
 - [ ] GPON optical uplink (driver not in upstream kernel)
@@ -443,11 +447,14 @@ jiofiber-jcow414-openwrt/
 │   ├── FLASHING-FROM-R2.52.md         # Technical notes on rooting from R2.52+ firmware (this fork)
 │   └── screenshots/
 ├── files/
-│   └── usb-fileserver/                # File-server configs + setup guide (this fork)
+│   ├── usb-fileserver/                # File-server configs + setup guide (this fork)
+│   │   ├── README.md
+│   │   ├── 10-automount               # Hot-plug auto-mount, auto-share, download-box start/stop
+│   │   ├── vsftpd.conf
+│   │   └── smb-tuning.conf
+│   └── download-box/                  # Transmission + aria2 setup (this fork)
 │       ├── README.md
-│       ├── 10-automount               # Hot-plug auto-mount & auto-share script
-│       ├── vsftpd.conf
-│       └── smb-tuning.conf
+│       └── setup-download-box.sh
 ├── openwrt/
 │   ├── Build/                         # Upstream prebuilt base images
 │   ├── en7528-sercomm-jcow414.dts     # Device tree source (upstream)

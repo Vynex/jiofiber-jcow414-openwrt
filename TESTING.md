@@ -24,7 +24,8 @@ This document tracks physical hardware testing, peripheral bringup, driver verif
 | **Phase 4** | **Hardware LEDs (LAN GPHY & Status)** | Link & Activity blinking on Ethernet | **PASSED** | Green & Amber LAN port LEDs verified blinking with traffic |
 | **Phase 4b** | **Buttons (Reset & WPS)** | Push button interrupts captured | **PENDING** | To test via `logread` and `evtest` |
 | **Phase 5** | **USB Host** | Mass storage mount and VBUS power control | **PASSED (USB 2.0)** | Both ports work at USB 2.0 high-speed. USB 3.0 is **not wired** on the board (see Phase 5 notes) |
-| **Phase 8** | **USB File Server (fork)** | SMB + FTP sharing of USB drives | **PASSED** | Samba4 / ksmbd + vsftpd, hot-plug auto-mount/share; see Phase 8 below |
+| **Phase 8** | **USB File Server (fork)** | SMB + FTP sharing of USB drives | **PASSED (Samba4)** | Samba4 + vsftpd, hot-plug auto-mount/share. ksmbd **FAILED**: crashes the kernel when stopped |
+| **Phase 9** | **Download Box (fork)** | Transmission + aria2 downloading to USB | **PASSED** | HTTPS and BitTorrent downloads, web UIs, start/stop with the drive, survives reboot |
 | **Phase 6** | **Settings Persistence & Reboot** | Overlayfs config survives power cycle | **PASSED** | UBIFS `rootfs_data` overlay active, `/etc/config` persists across reboots |
 | **Phase 7** | **Throughput & NAT Performance** | Speedtest saturation under heavy load | **PENDING** | Bandwidth testing via iperf3 / fast.com |
 
@@ -89,7 +90,7 @@ This document tracks physical hardware testing, peripheral bringup, driver verif
 
 ### Phase 8: USB File Server (fork: `v1.1-usb`, `v1.2-usb-ksmbd`)
 * **Status:** **PASSED**
-* **Setup:** 2.5" USB HDD (NTFS via `ntfs3`) + ext4 flash drive, Gigabit Ethernet, macOS client on Wi-Fi 6.
+* **Setup:** 3.5" SATA HDD in a separately powered USB enclosure (NTFS via `ntfs3`) + ext4 flash drive, Gigabit Ethernet, macOS client on Wi-Fi 6.
 * **Observations:**
   - Hot-plug script mounts drives at `/mnt/<LABEL>` and creates/removes SMB shares on plug/unplug; fstab mounts them at boot.
   - FTP (vsftpd, chrooted to `/mnt`) and SMB (Samba4, guest access disabled) work with an authenticated user.
@@ -97,8 +98,19 @@ This document tracks physical hardware testing, peripheral bringup, driver verif
   - Data integrity verified: the same 200 MB file region has identical checksums on the router and over SMB.
   - With a damaged Ethernet cable the link silently fell back to 100 Mbps (~11 MB/s); a good cable restored 1 Gbps.
   - **ksmbd (`v1.2-usb-ksmbd`):** serves the same shares with authenticated users; data checksums match. Same Mac and files: ~21 MB/s read and ~18 MB/s write, about the same as Samba (ksmbd used ~4% less router CPU per MB on reads and ~13% less on writes). macOS triggers `Invalid lock range requested` kernel messages with ksmbd.
+  - **ksmbd stability: FAILED.** Stopping or restarting ksmbd unloads its kernel module, which crashed the kernel (`Reserved instruction in kernel code`, process `modprobe`) and left the router dead until power-cycled. Its service restarts on LAN/DHCP updates, so this caused seemingly random outages. Samba4 is recommended. [Details](docs/DEV-NOTES.md#ksmbd-crashes-the-router-when-it-stops)
   - Hot-plug script (v1.2) tested with simulated plug/unplug events: no duplicate shares for drives already mounted at boot, and shares are removed even when the drive was already unmounted.
 * **Details:** [docs/DEV-NOTES.md](docs/DEV-NOTES.md#file-server-performance) · Setup guide: [files/usb-fileserver/README.md](files/usb-fileserver/README.md)
+
+### Phase 9: Download Box (fork: `v1.3-usb-dlbox`)
+* **Status:** **PASSED**
+* **Setup:** Transmission 4.1.3 and aria2 1.37.0 + AriaNg 1.3.15, configured with [`setup-download-box.sh`](files/download-box/setup-download-box.sh); same drive and network as Phase 8, Samba4 as SMB server.
+* **Observations:**
+  - **aria2:** HTTPS download completed after setting `ca_certificate` (without it: `unable to get local issuer certificate`). AriaNg loads at `/ariang`; RPC answers on port 6800.
+  - **Transmission:** added a Debian netinst torrent by HTTPS URL; reached ~3.2 MB/s from 55 peers within a minute, with no incoming port forwarding. Router ~78% idle, Transmission ~12% CPU. The web UI rejects requests without a password (HTTP 401).
+  - Downloads land in `Downloads/Transmission` and `Downloads/aria2`; state is kept on the drive in `.downloadbox/`. Downloaded files can be deleted over SMB.
+  - **Drive handling:** a simulated unplug stops both programs (waiting ~5 s for Transmission to exit) before unmounting; replugging starts them again. After a reboot both start automatically via `/etc/rc.local`.
+* **Details:** [docs/DEV-NOTES.md](docs/DEV-NOTES.md#download-box-notes) · Guide: [files/download-box/README.md](files/download-box/README.md)
 
 ---
 
@@ -108,4 +120,4 @@ This document tracks physical hardware testing, peripheral bringup, driver verif
   - 🌐 **GitHub:** [@Asjohn720](https://github.com/Asjohn720)
   - 🐦 **X (Twitter):** [@asjohn720](https://x.com/asjohn720)
   - 📸 **Instagram:** [@asjohn720](https://www.instagram.com/asjohn720)
-* **[@Vynex](https://github.com/Vynex)**: USB File Server Edition testing (Phase 5 USB 3.0 findings, Phase 8)
+* **[@Vynex](https://github.com/Vynex)**: USB File Server Edition testing (Phase 5 USB 3.0 findings, Phases 8–9)

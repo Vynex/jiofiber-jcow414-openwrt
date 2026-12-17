@@ -92,7 +92,7 @@ bash setup_config_usb.sh
 # Verify key packages are enabled
 echo ""
 echo ">>> Config verification:"
-grep -E "CONFIG_PACKAGE_(kmod-usb-storage|kmod-fs-ext4|block-mount|vsftpd|luci-app-samba4|kmod-fs-ksmbd|ksmbd-server|luci-app-ksmbd)=" .config || true
+grep -E "CONFIG_PACKAGE_(kmod-usb-storage|kmod-fs-ext4|block-mount|vsftpd|luci-app-samba4|kmod-fs-ksmbd|ksmbd-server|luci-app-ksmbd|transmission-daemon|transmission-web|luci-app-transmission|aria2|ariang|luci-app-aria2)=" .config || true
 echo ""
 
 # Download sources

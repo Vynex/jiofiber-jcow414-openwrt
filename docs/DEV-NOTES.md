@@ -11,6 +11,9 @@ so nobody has to repeat the same investigations. For setup instructions see
 - [File-server performance](#file-server-performance)
 - [SMB signing on macOS](#smb-signing-on-macos)
 - [ksmbd vs Samba4](#ksmbd-vs-samba4)
+- [ksmbd crashes the router when it stops](#ksmbd-crashes-the-router-when-it-stops)
+- [Diagnosing freezes and crashes](#diagnosing-freezes-and-crashes)
+- [Download box notes](#download-box-notes)
 - [Where the read limit comes from](#where-the-read-limit-comes-from)
 - [Known issues](#known-issues)
 - [Useful diagnostics](#useful-diagnostics)
@@ -89,7 +92,7 @@ How we got there, for anyone with a different board revision:
 
 ## File-server performance
 
-Test setup: 2.5" USB HDD (NTFS, JMicron enclosure), Gigabit Ethernet to the main router, Mac on
+Test setup: 3.5" SATA HDD (NTFS) in a separately powered USB enclosure (JMicron bridge), Gigabit Ethernet to the main router, Mac on
 Wi-Fi 6 (5 GHz, 1020 Mbps link). Transfers of 500 MB, timed with `dd`.
 
 | Measurement | Result | Notes |
@@ -154,6 +157,64 @@ Idle router: 1.5% busy.
 - ksmbd's OpenWrt init script only sets `smb2 max read/write` on routers with less than 256 MB of RAM.
   The JCOW414 uses ksmbd's large defaults.
 
+## ksmbd crashes the router when it stops
+
+**Symptom:** with ksmbd enabled (`v1.2-usb-ksmbd`), the router went dark at random times (LED off,
+unreachable) and only came back after a power cycle. It never happened with Samba4 (`v1.1-usb`).
+
+**Cause (captured on 2026-12-17):** a kernel crash while ksmbd was being stopped:
+
+```
+ksmbd: Stopping Ksmbd userspace service.
+kernel: Reserved instruction in kernel code[#1]:
+kernel: CPU: 2 UID: 0 PID: 9941 Comm: modprobe Tainted: G           O        6.18.64 #0
+```
+
+- ksmbd's service script (`/etc/init.d/ksmbd`, `stop_service`) **unloads the kernel module**
+  (`rmmod ksmbd`) on every stop and restart. The crash happens in that unload. "Reserved instruction
+  in kernel code" is typical of executing code that has just been freed.
+- It doesn't happen on every restart (many restarts on 2026-12-09 went fine), so it looks like a race,
+  more likely after the server has been in use.
+- **Why it seemed random:** the script restarts ksmbd on any LAN interface update
+  (`procd_add_reload_interface_trigger`). With the LAN set to DHCP client, every lease renewal can
+  trigger a restart and a crash.
+- **Why the LED went off:** with the default `kernel.panic=3` the kernel reboots 3 s after the crash,
+  and that crash-reboot ended in a dead state (LED off) until the power was cycled. A normal
+  `reboot` comes back fine. With `kernel.panic=0` the router instead stays halted with the LED on,
+  which is how the crash was confirmed as a software crash.
+- **Collateral damage:** a file written seconds before the crash (the hot-plug script) was 0 bytes
+  after the power cycle, because it hadn't been flushed to flash yet.
+
+**Fix:** use Samba4. To switch without triggering the crash, don't stop ksmbd; disable it and reboot:
+
+```sh
+/etc/init.d/ksmbd disable && /etc/init.d/samba4 enable && sync && reboot
+```
+
+The ksmbd module still loads at boot afterwards, but nothing uses or unloads it.
+
+## Diagnosing freezes and crashes
+
+OpenWrt keeps logs in RAM, so they are lost when the power is cut. These steps captured the ksmbd crash:
+
+1. **Send the system log to another computer** (kernel messages included):
+   ```sh
+   uci set system.@system[0].log_ip='<computer-ip>'
+   uci set system.@system[0].log_port='5140'
+   uci set system.@system[0].log_proto='udp'
+   uci commit system && /etc/init.d/log restart
+   ```
+   On the computer, any UDP syslog receiver works (a 10-line Python script listening on UDP 5140 is enough).
+2. **Add a heartbeat**, so the time of death is known even if nothing else is logged: a small script
+   started from `/etc/rc.local` with `start-stop-daemon -S -b -x /root/heartbeat.sh` that runs
+   `logger -t hb "up=... load=... memavail=..."` every 10 seconds.
+3. **Tell crashes from power problems:** `echo kernel.panic=0 > /etc/sysctl.d/99-diag-panic.conf`. A
+   software crash then leaves the router halted with the LED **on**; a power or hardware reset turns
+   it **off**. Remove the file afterwards.
+4. **Things that were ruled out along the way:** the board warm-reboots fine with `reboot`; there is no
+   hardware watchdog (`/dev/watchdog` missing) and no crash-log storage (no pstore); no scheduled jobs;
+   waking a spun-down drive caused no errors.
+
 ## Where the read limit comes from
 
 Reads landed at ~20–23 MB/s in every configuration (Samba, ksmbd, macOS AWDL on or off), so a
@@ -172,6 +233,35 @@ which hurts SMB's request/response pattern much more than raw link speed suggest
 (`sudo ifconfig awdl0 down`) didn't change read speed. A wired client test, still to be done, would
 show whether the limit is the Wi-Fi/main-router path or the JCOW414's own Ethernet transmit path.
 
+## Download box notes
+
+`v1.3-usb-dlbox` adds Transmission 4.1.3 and aria2 1.37.0 + AriaNg 1.3.15. Setup:
+[files/download-box](../files/download-box/README.md). Things that weren't obvious:
+
+- **aria2 needs `ca_certificate` set via its own UCI option.** aria2 isn't built with the CA bundle
+  location, so every `https://` download fails with `unable to get local issuer certificate`. Setting
+  `ca-certificate=` through `extra_settings` isn't enough: the init script runs aria2 in a procd jail and
+  only mounts the bundle into the jail when it comes from the `ca_certificate` option.
+- **Package defaults keep state in RAM.** Transmission's default `config_dir` is `/tmp/transmission`,
+  so torrents would be forgotten at every reboot, and both programs default to download folders on
+  RAM or flash. The setup script moves state to `<drive>/.downloadbox/` and downloads to `<drive>/Downloads/`.
+- **Never let them run without the drive.** Both services are disabled at boot. The hot-plug script
+  starts them when the drive holding their download folder appears, and stops them before unmounting.
+  Otherwise a missing drive would make them write into the router's ~20 MB of free flash.
+- **Transmission needs a few seconds to stop** (saving resume data, telling trackers). The hot-plug
+  script waits up to 20 s for each program to exit before unmounting. Note that
+  `transmission-daemon` shows up as `transmission-da` (15-character process names), so the wait
+  matches the full command line (`pgrep -f "^/usr/bin/transmission-daemon"`).
+- **Boot-time device events are too early** for the hot-plug script (it never ran at boot), so
+  `/etc/rc.local` re-runs its "add" step for each USB partition once boot has finished.
+- **NTFS permissions:** `ntfs3` doesn't store Linux permissions, and the default mount let only root
+  write inside existing folders. Mounting with `umask=000` lets the download programs (which run as
+  their own users) and SMB/FTP users all read and write.
+- **Incoming connections:** behind a main router without port forwarding, BitTorrent still works with
+  outgoing connections only. A Debian ISO test torrent reached ~3.2 MB/s from 55 peers within a minute.
+- **Installing on a running router:** these are userspace packages, so they can be installed onto an
+  existing `v1.2` image with `apk add` from the build's output (same signing key), with no reflash.
+
 ## Known issues
 
 - **Wi-Fi client (repeater) mode fails:** joining another Wi-Fi network fails with
@@ -180,6 +270,8 @@ show whether the limit is the Wi-Fi/main-router path or the JCOW414's own Ethern
   client interface by hand, so the problem is likely in how the Wi-Fi scripts create the
   interface. Not diagnosed further.
 - **No `useradd`:** see the setup guide for creating users by hand.
+- **ksmbd can crash the router** when it stops or restarts, including on DHCP renewals
+  ([details](#ksmbd-crashes-the-router-when-it-stops)). Use Samba4.
 - **ksmbd + macOS:** `Invalid lock range requested` kernel messages (see [ksmbd vs Samba4](#ksmbd-vs-samba4)).
 - **AppleDouble files:** macOS can't delete `._*` files over SMB; remove leftovers on the router.
 - **Missing tools on the image:** no `devmem`, `lsusb`, `smbstatus` or `diff`. Use sysfs, xHCI

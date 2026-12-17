@@ -4,8 +4,14 @@
 #
 # Auto-mount USB drive partitions at /mnt/<LABEL> (or /mnt/<sdXN> without a label)
 # and share them over SMB. Shares are created for whichever SMB server is enabled:
-# ksmbd (preferred) or Samba4 (fallback). On unplug, the drive is unmounted and its
-# share removed.
+# Samba4 (recommended; preferred if both are enabled) or ksmbd. ksmbd can crash the
+# router when it restarts (see docs/DEV-NOTES.md). On unplug, the drive is unmounted and
+# its share removed.
+#
+# Download box: Transmission and aria2 are started when the drive holding their
+# download folder appears, and stopped before it is unmounted, so they never write
+# into the router's small flash. Keep both services disabled at boot
+# (/etc/init.d/<service> disable) and set option enabled '1' in their UCI config.
 #
 # Install: copy to /etc/hotplug.d/block/10-automount, chmod 755, and add the path to
 # /etc/sysupgrade.conf so configuration backups include it.
@@ -13,11 +19,11 @@
 MOUNT_BASE="/mnt"
 STATE_DIR="/var/run/automount"   # remembers device -> share name for removal
 
-# Pick the SMB server whose service is enabled (ksmbd first)
-if [ -x /etc/init.d/ksmbd ] && /etc/init.d/ksmbd enabled; then
-  SMB_CFG="ksmbd";  SMB_TYPE="share"
-elif [ -x /etc/init.d/samba4 ] && /etc/init.d/samba4 enabled; then
+# Pick the SMB server whose service is enabled (Samba4 first)
+if [ -x /etc/init.d/samba4 ] && /etc/init.d/samba4 enabled; then
   SMB_CFG="samba4"; SMB_TYPE="sambashare"
+elif [ -x /etc/init.d/ksmbd ] && /etc/init.d/ksmbd enabled; then
+  SMB_CFG="ksmbd";  SMB_TYPE="share"
 else
   SMB_CFG=""
 fi
@@ -40,6 +46,32 @@ add_share() { # $1 = share name, $2 = path
   [ "$SMB_CFG" = "ksmbd" ] && uci set "$SMB_CFG.$SEC.browseable=yes"
   uci commit "$SMB_CFG"
   /etc/init.d/"$SMB_CFG" restart
+}
+
+# Download services: "<init script>:<program>:<uci path of the download folder>"
+DL_SERVICES="transmission:transmission-daemon:transmission.@transmission[0].download_dir aria2:aria2c:aria2.main.dir"
+
+# Start or stop download services whose download folder is on mount point $2
+dl_services() { # $1 = start|stop, $2 = mount point
+  for entry in $DL_SERVICES; do
+    svc="${entry%%:*}"; rest="${entry#*:}"; prog="${rest%%:*}"; dirpath="${rest#*:}"
+    [ -x "/etc/init.d/$svc" ] || continue
+    dir=$(uci -q get "$dirpath")
+    case "$dir" in "$2"/*) ;; *) continue ;; esac
+    if [ "$1" = "start" ]; then
+      [ "$(uci -q get "${dirpath%.*}.enabled")" = "1" ] || continue
+      mkdir -p "$dir"
+    fi
+    /etc/init.d/"$svc" "$1"
+    logger -t automount "$1 $svc (downloads in $dir)"
+    if [ "$1" = "stop" ]; then
+      # Wait (up to 20 s) until it has really exited and closed its files; Transmission
+      # needs a few seconds to save resume data and say goodbye to trackers.
+      n=0
+      while pgrep -f "^/usr/bin/$prog" >/dev/null && [ $n -lt 20 ]; do sleep 1; n=$((n+1)); done
+      pgrep -f "^/usr/bin/$prog" >/dev/null && logger -t automount "WARNING: $prog still running after 20 s"
+    fi
+  done
 }
 
 remove_share() { # $1 = share name
@@ -69,7 +101,8 @@ case "$ACTION" in
       mkdir -p "$MOUNTPOINT"
 
       case "$FSTYPE" in
-        ntfs) mount -t ntfs3 -o force "$DEV" "$MOUNTPOINT" ;;
+        # NTFS doesn't store Linux permissions: give everyone read/write, like exFAT/FAT32
+        ntfs) mount -t ntfs3 -o force,umask=000 "$DEV" "$MOUNTPOINT" ;;
         ext4|ext3|ext2) mount -t "$FSTYPE" "$DEV" "$MOUNTPOINT" && chmod 777 "$MOUNTPOINT" ;;
         exfat) mount -t exfat -o fmask=0000,dmask=0000 "$DEV" "$MOUNTPOINT" ;;
         vfat) mount -t vfat -o fmask=0000,dmask=0000 "$DEV" "$MOUNTPOINT" ;;
@@ -85,26 +118,31 @@ case "$ACTION" in
     fi
 
     NAME=$(basename "$MOUNTPOINT")
-    mkdir -p "$STATE_DIR" && echo "$NAME" > "$STATE_DIR/$DEVNAME"
+    mkdir -p "$STATE_DIR" && echo "$MOUNTPOINT" > "$STATE_DIR/$DEVNAME"
     add_share "$NAME" "$MOUNTPOINT"
     logger -t automount "Sharing $MOUNTPOINT as $NAME via ${SMB_CFG:-none}"
+    dl_services start "$MOUNTPOINT"
     ;;
 
   remove)
     [ -z "$DEVNAME" ] && exit 0
     DEV="/dev/$DEVNAME"
 
-    # Share name: from the mount table if still mounted, else from our state file
+    # Mount point: from the mount table if still mounted, else from our state file
     MOUNTPOINT=$(mount | grep "^$DEV " | awk '{print $3}' | head -n 1)
-    if [ -n "$MOUNTPOINT" ]; then
-      NAME=$(basename "$MOUNTPOINT")
+    MOUNTED="$MOUNTPOINT"
+    [ -z "$MOUNTPOINT" ] && MOUNTPOINT=$(cat "$STATE_DIR/$DEVNAME" 2>/dev/null)
+    rm -f "$STATE_DIR/$DEVNAME"
+    [ -z "$MOUNTPOINT" ] && exit 0
+    NAME=$(basename "$MOUNTPOINT")
+
+    # Stop download services first so they close their files
+    dl_services stop "$MOUNTPOINT"
+
+    if [ -n "$MOUNTED" ]; then
       umount -l "$MOUNTPOINT" 2>/dev/null
       rmdir "$MOUNTPOINT" 2>/dev/null
-    else
-      NAME=$(cat "$STATE_DIR/$DEVNAME" 2>/dev/null)
     fi
-    rm -f "$STATE_DIR/$DEVNAME"
-    [ -z "$NAME" ] && exit 0
 
     remove_share "$NAME"
     logger -t automount "Removed $DEV ($NAME)"

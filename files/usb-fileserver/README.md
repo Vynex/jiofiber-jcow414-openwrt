@@ -28,26 +28,40 @@ chmod 755 /etc/hotplug.d/block/10-automount
 What it does:
 
 - **Plug in:** mounts each partition at `/mnt/<LABEL>` (or `/mnt/<sdXN>` if it has no label) with
-  the right options per filesystem: NTFS via `ntfs3` (with `force`, so drives that weren't
-  safely ejected still mount), ext2/3/4 (and `chmod 777` on the mount point), exFAT and FAT32
+  the right options per filesystem: NTFS via `ntfs3` with `force,umask=000` (`force` mounts drives
+  that weren't safely ejected; `umask=000` gives everyone read/write, because NTFS doesn't store
+  Linux permissions), ext2/3/4 (and `chmod 777` on the mount point), exFAT and FAT32
   (`fmask=0000,dmask=0000`). Then it adds an SMB share with the same name, but only if one
   doesn't exist already, and with guest access off.
 - **Already mounted** (for example by fstab at boot): skips mounting and just makes sure the
   share exists.
 - **Unplug:** unmounts the drive and removes its share, even if the drive was already unmounted.
-- **Server choice:** shares are created for whichever SMB server is enabled: **ksmbd** if
-  `/etc/init.d/ksmbd enabled`, otherwise **Samba4**.
+- **Server choice:** shares are created for whichever SMB server is enabled: **Samba4**
+  (recommended), or ksmbd if that's the enabled one (see section 5 for why Samba is recommended).
+- **Download box** (`v1.3`): starts Transmission/aria2 when the drive holding their download folder
+  appears, and stops them, waiting until they have exited, before the drive is unmounted. See
+  [files/download-box](../download-box/README.md).
 
 > [!NOTE]
-> The `v1.2` script replaces the `v1.1` one. The older version only knew Samba, didn't re-share a
-> drive that fstab had already mounted at boot, and could leave a share behind after unplugging.
+> Each release's script replaces the previous one. `v1.2` added ksmbd support and fixed re-sharing
+> drives mounted at boot and stale shares after unplugging. `v1.3` added `umask=000` for NTFS and
+> the download-box hooks.
 
-To also mount drives that are already plugged in at boot, enable them in fstab:
+To also mount drives that are already plugged in at boot, enable them in fstab. For NTFS drives,
+use the same options as the script:
 
 ```sh
 block detect | uci import fstab
 uci set fstab.@mount[0].enabled='1'   # repeat for each drive you want; check with: uci show fstab
+uci set fstab.@mount[0].options='force,umask=000'   # NTFS drives only
 uci commit fstab
+```
+
+Device events at boot happen too early for the script, so re-run it once boot has finished. Add this
+line to `/etc/rc.local`, above `exit 0`:
+
+```sh
+for p in /sys/class/block/sd*[0-9]; do [ -e "$p" ] && ACTION=add DEVNAME="${p##*/}" /bin/sh /etc/hotplug.d/block/10-automount; done
 ```
 
 To keep the script across firmware backups/restores, add it to the backup list:
@@ -84,19 +98,26 @@ Log in as `<user>` at `ftp://<router-ip>`. Every mounted drive appears as a fold
 
 ## 4. SMB with Samba4
 
-Samba4 is the SMB server in `v1.1-usb`, and a switchable alternative in `v1.2-usb-ksmbd`.
+**Samba4 is the recommended SMB server** on every release (see section 5 for why not ksmbd).
 Disable guest access globally by setting `map to guest = Never` in `/etc/samba/smb.conf.template`,
 then restart with `/etc/init.d/samba4 restart`. Connect from:
 
 - **macOS:** Finder → **Go → Connect to Server** → `smb://<router-ip>`
 - **Windows:** `\\<router-ip>` in File Explorer
 
-## 5. SMB with ksmbd (v1.2-usb-ksmbd)
+## 5. SMB with ksmbd (v1.2-usb-ksmbd): not recommended
 
-`v1.2-usb-ksmbd` adds **ksmbd**, the SMB server built into the Linux kernel, alongside Samba4.
-Both use port 445, so **only one can run at a time**. With a macOS client, ksmbd performed about
-the same as Samba (see [Performance notes](#performance-notes)); pick whichever works best for
-your clients.
+> [!CAUTION]
+> **Stopping or restarting ksmbd can crash the router.** ksmbd's service script unloads its kernel
+> module (`rmmod ksmbd`) on every stop or restart, and on this kernel that unload can crash
+> (`Reserved instruction in kernel code`, process `modprobe`). The router then halts or restarts into
+> a hung state (LED off) until it is power-cycled. The service restarts on its own whenever the LAN
+> interface updates, for example on **every DHCP lease renewal**, so with ksmbd enabled the router can
+> go dark at seemingly random times. Use **Samba4** instead; it performed about the same in our tests.
+> Details: [docs/DEV-NOTES.md](../../docs/DEV-NOTES.md#ksmbd-crashes-the-router-when-it-stops).
+
+`v1.2-usb-ksmbd` includes **ksmbd**, the SMB server built into the Linux kernel, alongside Samba4.
+Both use port 445, so **only one can run at a time**. The steps below are kept for reference.
 
 **Switch from Samba to ksmbd:**
 
@@ -136,11 +157,12 @@ ksmbd.adduser -a <user>          # prompts for the SMB password
 Shares can also be managed in LuCI under **Services → Network Shares**. The ksmbd config, user database
 and template are included in `sysupgrade -b` backups automatically.
 
-**Switch back to Samba:**
+**Switch back to Samba** (without stopping ksmbd, because the stop is what can crash):
 
 ```sh
-/etc/init.d/ksmbd stop && /etc/init.d/ksmbd disable
-/etc/init.d/samba4 enable && /etc/init.d/samba4 start
+/etc/init.d/ksmbd disable          # also removes its shutdown hook, so it is never stopped
+/etc/init.d/samba4 enable
+sync && reboot                     # comes back up with Samba only
 ```
 
 > [!NOTE]
@@ -152,7 +174,7 @@ and template are included in `sysupgrade -b` backups automatically.
 
 ## Performance notes
 
-Measured on a JCOW414 with a 2.5" USB HDD (NTFS), Gigabit Ethernet to the main router, and a Mac
+Measured on a JCOW414 with a 3.5" SATA HDD (NTFS) in a separately powered USB enclosure, Gigabit Ethernet to the main router, and a Mac
 on Wi-Fi 6 behind that router. 500 MB transfers, SMB 3.1.1 (macOS always signs):
 
 | Path | Read | Write | Router CPU per 100 MB (read / write) |
