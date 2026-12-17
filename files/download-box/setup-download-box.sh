@@ -37,6 +37,22 @@ echo "== Folders on $DRIVE"
 mkdir -p "$DL/Transmission" "$DL/aria2" "$STATE/transmission" "$STATE/aria2"
 chmod 777 "$DL" "$DL/Transmission" "$DL/aria2" "$STATE" "$STATE/transmission" "$STATE/aria2"
 
+# Both services run in a procd jail that only exposes their configured download folder. Patch their
+# init scripts (once, marked "jail_rw_dirs") to also expose the folders listed in the jail_rw_dirs
+# option, so downloads can be saved anywhere on the drive. Package upgrades replace the init
+# scripts: run this script again afterwards.
+patch_jail() { # $1 = init script, $2 = line to insert after, $3 = section variable name
+  grep -q "jail_rw_dirs" "$1" && return 0
+  grep -qF "$2" "$1" || die "can't find the jail setup in $1 (package changed?)"
+  sed -i "\|$2|a\\
+\t# jail_rw_dirs: extra folders visible inside the jail (added by setup-download-box.sh)\\
+\tconfig_get jail_rw_dirs \"\$$3\" jail_rw_dirs\\
+\tfor d in \$jail_rw_dirs; do [ -d \"\$d\" ] \&\& procd_add_jail_mount_rw \"\$d\"; done" "$1"
+}
+echo "== Sandbox: let both services see all of $DRIVE"
+patch_jail /etc/init.d/transmission 'procd_add_jail_mount_rw "$download_dir"' cfg
+patch_jail /etc/init.d/aria2 'procd_add_jail_mount_rw "$dir" "$config_dir" "$log"' section
+
 echo "== Transmission"
 T=transmission.@transmission[0]
 uci set $T.enabled='1'
@@ -48,6 +64,7 @@ uci set $T.cache_size_mb='16'                   # fewer, larger disk writes (512
 uci set $T.umask='0'                            # files readable/writable by your SMB/FTP user
 uci set $T.utp_enabled='false'                  # uTP throttles itself on this CPU: 1.95 -> 7.1 MB/s without it
 uci set $T.preallocation='0'                    # don't write out whole files first (blocks the web UI for minutes)
+uci set $T.jail_rw_dirs="$DRIVE"               # allow saving anywhere on the drive
 uci set $T.rpc_enabled='true'
 uci set $T.rpc_port='9091'
 uci set $T.rpc_authentication_required='true'
@@ -65,6 +82,7 @@ uci set $A.enabled='1'
 uci set $A.user='aria2'
 uci set $A.dir="$DL/aria2"
 uci set $A.config_dir="$STATE/aria2"
+uci set $A.jail_rw_dirs="$DRIVE"               # allow saving anywhere on the drive
 uci set $A.file_allocation='none'
 uci set $A.save_session_interval='30'
 uci set $A.rpc_auth_method='token'

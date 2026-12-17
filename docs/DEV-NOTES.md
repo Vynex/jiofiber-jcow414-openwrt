@@ -252,6 +252,11 @@ show whether the limit is the Wi-Fi/main-router path or the JCOW414's own Ethern
   script waits up to 20 s for each program to exit before unmounting. Note that
   `transmission-daemon` shows up as `transmission-da` (15-character process names), so the wait
   matches the full command line (`pgrep -f "^/usr/bin/transmission-daemon"`).
+- **Both services are jailed to their configured folders.** Their init scripts (`procd_add_jail`) only
+  mount the config and download folder, so choosing another folder in the web UI (e.g. `Media/Movies`)
+  fails because the path doesn't exist inside the jail. The setup script patches both init scripts to
+  also mount the folders in a new `jail_rw_dirs` option (set to the drive). Package upgrades overwrite
+  the init scripts, so re-run the setup script after upgrading.
 - **Boot-time device events are too early** for the hot-plug script (it never ran at boot), so
   `/etc/rc.local` re-runs its "add" step for each USB partition once boot has finished.
 - **NTFS permissions:** `ntfs3` doesn't store Linux permissions, and the default mount let only root

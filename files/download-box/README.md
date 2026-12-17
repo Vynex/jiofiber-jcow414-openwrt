@@ -68,6 +68,10 @@ each browser needs this once.
   /etc/init.d/transmission restart` makes Transmission *prefer* unencrypted peers (encrypted ones are
   still accepted). It saves CPU and gave roughly 10–25% more speed in our test, but if your ISP throttles
   unencrypted BitTorrent traffic it can be slower. Try it and compare.
+- **Saving elsewhere on the drive:** you can pick any folder on the drive (e.g. `Media/Movies`) when adding
+  a download. Both programs run in a sandbox that normally only sees their default download folder; the
+  setup script patches their start-up scripts to also expose the whole drive (option `jail_rw_dirs`).
+  **After a package upgrade, run the setup script again**, because upgrades replace those start-up scripts.
 - **Only one copy of each download:** don't add the same torrent to both programs.
 - **Files over SMB:** you can open, move, rename and delete downloaded files from your computer.
 - **Unplugging the drive** stops both programs first. Plug it back in and they continue where they left off.
@@ -81,6 +85,7 @@ each browser needs this once.
 | Problem | Fix |
 | :--- | :--- |
 | aria2: `SSL/TLS handshake failure: unable to get local issuer certificate` | Run the setup script again. It sets `aria2.main.ca_certificate`, which aria2 needs for HTTPS. |
+| Torrent fails with an error after choosing another folder | That folder isn't visible to the sandbox. Run the setup script again (it re-applies `jail_rw_dirs`), then select the torrent and click **Resume**. |
 | A web UI doesn't load | Is the drive plugged in? Both programs only run while it is. Check with `logread -e automount`. |
 | AriaNg shows "Disconnected" | Check the RPC address and secret under AriaNg Settings. |
 | Transmission keeps asking for a password | The username is `admin`. Reset the password by running the setup script again. |
