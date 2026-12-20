@@ -68,8 +68,9 @@ This upgrade path has been tested on a router that was already running OpenWrt f
    reboot
    ```
    You don't need `sys bootflag swap`, because Bank 1 is already active.
-3. The flash **resets the configuration**. The router comes back at `192.168.1.1`. If your main
-   router also uses `192.168.1.1`, unplug the uplink cable first and connect directly.
+3. The flash **resets the configuration**, so the router comes back at its default address,
+   `192.168.1.1`, until you restore the backup. (If another device on your network already uses that
+   address, connect your computer straight to the router for this step.)
 4. Restore the backup in LuCI under **System → Backup / Flash Firmware → Restore backup**.
    The router reboots with your previous settings.
 
